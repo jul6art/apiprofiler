@@ -145,7 +145,7 @@ export function planInit(project: Project, files: ProjectFiles): Plan {
       notes.push(
         `Could not find where the ${framework} application is created. Add the adapter by hand: ${manualLine(framework)}`,
       );
-    } else {
+    } else if (change !== null) {
       changes.push(change);
     }
   }
@@ -189,14 +189,16 @@ export function planInit(project: Project, files: ProjectFiles): Plan {
   return { changes, install, notes };
 }
 
+/** The adapter added where the application is created; null when a file of the project has it. */
 function adapterChange(
   framework: Framework,
   manifest: Manifest,
   read: ProjectFiles['read'],
-): FileChange | undefined {
+): FileChange | null | undefined {
   for (const path of candidateFiles(manifest)) {
     const source = read(path);
-    if (source === undefined || source.includes(PACKAGES[framework])) continue;
+    if (source === undefined) continue;
+    if (source.includes(PACKAGES[framework])) return null;
     const after =
       framework === 'nestjs'
         ? addToNestModule(source)

@@ -186,6 +186,8 @@ describe('apiprofiler init', () => {
     );
     expect(plan.changes).toEqual([]);
     expect(plan.install).toEqual([]);
+    // The adapter is there: nothing to add by hand.
+    expect(plan.notes.filter((note) => note.startsWith('Could not find'))).toEqual([]);
   });
 
   it('says what it could not do', () => {
