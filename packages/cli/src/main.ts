@@ -2,8 +2,9 @@ import { spawnSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { createInterface } from 'node:readline/promises';
-import { findProjectRoot } from '@apiprofiler/core';
+import { FileStorage, findProjectRoot, resolveProfileDirectory } from '@apiprofiler/core';
 import { dev, run } from './dev.ts';
+import { importProfiles } from './import.ts';
 import type { Plan } from './init.ts';
 import { detectProject, diffOf, planInit, projectFiles } from './init.ts';
 
@@ -19,6 +20,7 @@ Usage:
   apiprofiler init [--yes] [--skip-install]   Set the project up: adapter, dev script, .gitignore, MCP server
   apiprofiler dev -- <command>               Run a command with the profiler preloaded
   apiprofiler run -- <command>               Profile a command as a whole (script, migration, job)
+  apiprofiler import <file.json>…            Put profile files (a profiler's Download) in .apiprofiler/
   apiprofiler mcp [--dir <folder>] [--actions]
                                              Serve the profiles to a coding agent over stdio;
                                              --actions adds replay_request
@@ -49,6 +51,18 @@ export async function main(argv: readonly string[]): Promise<number> {
     }
     case 'init':
       return init(rest);
+    case 'import': {
+      if (rest.length === 0) {
+        process.stderr.write('Give the profile files to import: apiprofiler import <file.json>…\n');
+        return 2;
+      }
+      const directory = resolveProfileDirectory();
+      const code = await importProfiles(new FileStorage({ directory }), rest, (line) =>
+        process.stdout.write(`${line}\n`),
+      );
+      process.stdout.write(`In ${directory}: open the profiler's list, or ask the MCP server.\n`);
+      return code;
+    }
     case '--version':
     case '-v':
       process.stdout.write(`${VERSION}\n`);

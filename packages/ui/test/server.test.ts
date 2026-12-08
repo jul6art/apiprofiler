@@ -148,6 +148,17 @@ describe('handleUiRequest', () => {
     );
   });
 
+  it('gives a profile as a file to download', async () => {
+    const written = profile();
+    await storage.write(written);
+    const response = await get(`/api/profiles/${written.token}/export`);
+    expect(response?.headers.get('content-disposition')).toBe(
+      `attachment; filename="apiprofiler-${written.token}.json"`,
+    );
+    expect(JSON.parse((await response?.text()) ?? '')).toEqual(written);
+    expect((await get(`/api/profiles/${generate()}/export`))?.status).toBe(404);
+  });
+
   it('lists and reads profiles', async () => {
     const parent = profile();
     const child = profile({

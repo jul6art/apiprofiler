@@ -119,6 +119,9 @@ rendered from a template and an e-mail.
 - **Before and after:** the Compare button of a profile sets it against an earlier profile of the
   same route: duration, queries and outgoing calls added or gone, new exceptions and logs, alerts
   fixed or raised. The proof that a change of code did what it should.
+- **Share a profile:** Download gives a profile as a JSON file, masked as it was written, to attach
+  to a bug report; Open a file, on the list, shows one without its server, and
+  `npx apiprofiler import <file.json>` puts it in `.apiprofiler/`, where the MCP server reads it.
 - **Commands and jobs:** `npx apiprofiler run -- node scripts/migrate.js` profiles a script, a
   migration or a job as a whole, with its exit code. A job a BullMQ worker processes gets a profile
   of its own, linked to the request that queued it; RabbitMQ and Kafka consumers get a job profile

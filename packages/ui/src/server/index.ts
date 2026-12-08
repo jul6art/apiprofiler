@@ -129,6 +129,20 @@ export async function handleUiRequest(
     return json({ base: headerOf(base), head: headerOf(head), ...compareProfiles(base, head) });
   }
 
+  // A profile as a file, to attach to a bug report: what was written, masked already.
+  const exported = /^\/api\/profiles\/([0-9a-z]{14})\/export$/.exec(subPath);
+  if (exported !== null) {
+    const profile = await storage.read(exported[1] as string);
+    if (profile === undefined) return notFound();
+    return new Response(`${JSON.stringify(profile, null, 2)}\n`, {
+      headers: {
+        'content-type': 'application/json; charset=utf-8',
+        'content-disposition': `attachment; filename="apiprofiler-${profile.token}.json"`,
+        'x-content-type-options': 'nosniff',
+      },
+    });
+  }
+
   const mail = /^\/api\/profiles\/([0-9a-z]{14})\/mails\/(\d{1,4})$/.exec(subPath);
   if (mail !== null) {
     const profile = await storage.read(mail[1] as string);

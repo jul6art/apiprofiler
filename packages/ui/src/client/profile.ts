@@ -55,7 +55,20 @@ export async function renderProfile(root: HTMLElement, token: string): Promise<v
   }
 }
 
-function view(root: HTMLElement, profile: Profile, children: readonly ProfileHeader[]): void {
+/**
+ * A profile read from a file (`Download` on another machine, attached to a bug report): shown as
+ * any other, without what needs the server it came from.
+ */
+export function renderProfileFile(root: HTMLElement, profile: Profile): void {
+  view(root, profile, [], true);
+}
+
+function view(
+  root: HTMLElement,
+  profile: Profile,
+  children: readonly ProfileHeader[],
+  imported = false,
+): void {
   const panels = panelsOf(profile);
   const body = h('section', { class: 'panel', 'aria-live': 'off' });
   const nav = h('nav', { class: 'panel-nav', 'aria-label': 'Panels' });
@@ -127,16 +140,31 @@ function view(root: HTMLElement, profile: Profile, children: readonly ProfileHea
           { class: 'band-meta' },
           `Profiled ${clock(profile.startedAt)} · `,
           chip(profile.token, 'Copy the token'),
-          h(
-            'a',
-            {
-              class: 'band-link',
-              href: `${BASE}/compare?head=${profile.token}`,
-              title: 'Compare this profile with an earlier one',
-            },
-            icon('compare', 14),
-            'Compare',
-          ),
+          imported
+            ? h('span', { class: 'tag' }, 'from a file')
+            : [
+                h(
+                  'a',
+                  {
+                    class: 'band-link',
+                    href: `${BASE}/compare?head=${profile.token}`,
+                    title: 'Compare this profile with an earlier one',
+                  },
+                  icon('compare', 14),
+                  'Compare',
+                ),
+                h(
+                  'a',
+                  {
+                    class: 'band-link',
+                    href: `${BASE}/api/profiles/${profile.token}/export`,
+                    download: `apiprofiler-${profile.token}.json`,
+                    title: 'Download this profile, masked as written, to share it',
+                  },
+                  icon('download', 14),
+                  'Download',
+                ),
+              ],
         ),
         blocks: blocks(profile, go),
       },

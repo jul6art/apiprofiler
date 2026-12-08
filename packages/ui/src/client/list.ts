@@ -1,4 +1,4 @@
-import type { ProfileHeader } from '@apiprofiler/core';
+import type { Profile, ProfileHeader } from '@apiprofiler/core';
 import { BASE, listProfiles } from './api.ts';
 import { copyButton } from './copy.ts';
 import type { Child } from './dom.ts';
@@ -6,6 +6,7 @@ import { h, replaceChildren } from './dom.ts';
 import { ago, clock, duration, statusClass } from './format.ts';
 import { icon } from './icons.ts';
 import { emptyState, frame } from './layout.ts';
+import { renderProfileFile } from './profile.ts';
 import { installShortcuts } from './shortcuts.ts';
 
 const REFRESH_MS = 2000;
@@ -72,6 +73,54 @@ const FILTERS: readonly Filter[] = [
 ];
 
 /** The list of profiles, newest first, refreshed every two seconds while the tab is visible. */
+/** Opens a profile file (one a profiler's Download gave): it is read here, sent nowhere. */
+function openFile(root: HTMLElement): HTMLElement {
+  const input = h('input', {
+    type: 'file',
+    accept: 'application/json,.json',
+    class: 'visually-hidden',
+    'aria-label': 'Open a profile file',
+    onchange: async () => {
+      const file = input.files?.[0];
+      if (file === undefined) return;
+      try {
+        const profile = JSON.parse(await file.text()) as Profile;
+        if (
+          typeof profile !== 'object' ||
+          profile === null ||
+          typeof profile.token !== 'string' ||
+          typeof profile.collectors !== 'object' ||
+          !Array.isArray(profile.spans)
+        )
+          throw new Error('This file is not a profile of apiprofiler.');
+        renderProfileFile(root, profile);
+      } catch (error) {
+        replaceChildren(
+          root,
+          frame(
+            { title: h('h1', {}, file.name) },
+            emptyState(
+              error instanceof SyntaxError
+                ? 'This file is not JSON: is it a profile of apiprofiler?'
+                : error instanceof Error
+                  ? error.message
+                  : String(error),
+              h('a', { href: `${BASE}/` }, 'Back to the profiles'),
+            ),
+          ),
+        );
+      }
+    },
+  }) as HTMLInputElement;
+  return h(
+    'label',
+    { class: 'band-link open-file', title: 'Open a profile file, downloaded from a profiler' },
+    icon('upload', 14),
+    'Open a file',
+    input,
+  );
+}
+
 export function renderList(root: HTMLElement): void {
   const params = new URLSearchParams(location.search);
   params.delete('before');
@@ -222,7 +271,7 @@ export function renderList(root: HTMLElement): void {
   replaceChildren(
     root,
     frame(
-      { title: h('h1', {}, 'Profiles'), aside: live },
+      { title: h('h1', {}, 'Profiles'), aside: [openFile(root), live] },
       h(
         'div',
         { class: 'filters' },
