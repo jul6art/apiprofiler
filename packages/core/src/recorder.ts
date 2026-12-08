@@ -17,6 +17,8 @@ import type {
   PerformanceCollector,
   QueryRecord,
   RequestCollector,
+  RouteEntry,
+  RoutingCollector,
 } from './collectors.ts';
 import type { Thresholds } from './diagnose.ts';
 import { alertCodes, DEFAULT_THRESHOLDS, diagnose } from './diagnose.ts';
@@ -365,6 +367,8 @@ export class ActiveProfile {
   route: string | undefined;
   handler: string | undefined;
   framework: { name: string; version: string } | undefined;
+  /** The application's route table, when an adapter knows it. */
+  routes: readonly RouteEntry[] | undefined;
 
   readonly #recorder: Recorder;
   #state: State = 'open';
@@ -705,6 +709,15 @@ export class ActiveProfile {
     if (config !== undefined) {
       collectors['config'] =
         this.framework === undefined ? config : { ...config, framework: this.framework };
+    }
+    if (this.routes !== undefined && this.routes.length > 0) {
+      const routing: RoutingCollector = {
+        ...(this.route === undefined ? {} : { route: this.route }),
+        ...(this.handler === undefined ? {} : { handler: this.handler }),
+        ...(this.#params === undefined ? {} : { params: this.#params }),
+        routes: this.routes,
+      };
+      collectors['routing'] = routing;
     }
     for (const [name, entries] of this.#custom) {
       const custom: CustomCollector = withDropped({ entries }, this.#dropped[name]);

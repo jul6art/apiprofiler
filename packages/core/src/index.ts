@@ -22,6 +22,8 @@ export type {
   PerformanceCollector,
   QueryRecord,
   RequestCollector,
+  RouteEntry,
+  RoutingCollector,
   StackFrame,
 } from './collectors.ts';
 export { BUILT_IN_PANELS } from './collectors.ts';

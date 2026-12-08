@@ -198,6 +198,21 @@ export interface ConfigCollector {
   readonly mode: readonly string[];
 }
 
+/** A route of the application's table. */
+export interface RouteEntry {
+  readonly method: string;
+  readonly path: string;
+  readonly handler: string;
+}
+
+/** The route a request matched, and the application's whole table. */
+export interface RoutingCollector {
+  readonly route?: string;
+  readonly handler?: string;
+  readonly params?: Readonly<Record<string, string>>;
+  readonly routes: readonly RouteEntry[];
+}
+
 export interface CustomCollector {
   readonly entries: readonly unknown[];
   readonly dropped?: number;
@@ -213,6 +228,7 @@ export interface BuiltInCollectors {
   readonly db?: DbCollector;
   readonly dump?: DumpCollector;
   readonly config?: ConfigCollector;
+  readonly routing?: RoutingCollector;
 }
 
 /** Names of the built-in panels, in display order. */
@@ -225,4 +241,5 @@ export const BUILT_IN_PANELS: readonly (keyof BuiltInCollectors)[] = [
   'httpClient',
   'dump',
   'config',
+  'routing',
 ];
