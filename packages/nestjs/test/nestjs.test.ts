@@ -39,6 +39,7 @@ Get('error')(...method('fail'));
 adapterSuite({
   framework: 'nestjs',
   routesFile: fileURLToPath(import.meta.url),
+  handlerNames: false,
   async start({ storage, port }: { storage: MemoryStorage; port: number }) {
     class AppModule {}
     Module({

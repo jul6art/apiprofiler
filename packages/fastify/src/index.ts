@@ -1,3 +1,4 @@
+import type { RouteEntry } from '@apiprofiler/core';
 import type { ProfilerOptions } from '@apiprofiler/node';
 import {
   handleNodeRequest,
@@ -33,6 +34,31 @@ const plugin: FastifyPluginAsync<ProfilerOptions> = async (fastify, options) => 
     return reply;
   };
   const path = runtime.options.path;
+  // Every route registered after the plugin: the plugin is registered first.
+  const routes: RouteEntry[] = [];
+  fastify.addHook('onRoute', (route) => {
+    if (route.url === path || route.url.startsWith(`${path}/`)) return;
+    const name = (route.handler as { name?: string } | undefined)?.name;
+    for (const method of Array.isArray(route.method) ? route.method : [route.method]) {
+      if (
+        method === 'HEAD' &&
+        route.prefixTrailingSlash !== undefined &&
+        !Array.isArray(route.method)
+      )
+        continue;
+      routes.push({
+        method,
+        path: route.url,
+        handler: name === undefined || name === '' ? 'anonymous' : name,
+      });
+    }
+  });
+  runtime.routes = () =>
+    routes.filter(
+      (route) =>
+        route.method !== 'HEAD' ||
+        !routes.some((other) => other.method === 'GET' && other.path === route.path),
+    );
   for (const url of [path, `${path}/*`]) {
     fastify.route({ method: METHODS, url, onRequest: serve, handler: async () => undefined });
   }

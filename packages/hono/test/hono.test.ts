@@ -10,6 +10,7 @@ import { profiler } from '../src/index.ts';
 adapterSuite({
   framework: 'hono',
   routesFile: fileURLToPath(import.meta.url),
+  routeTable: false,
   async start({ storage, port }: { storage: MemoryStorage; port: number }) {
     const app = new Hono();
     app.use(profiler({ storage, port }));

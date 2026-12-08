@@ -2,6 +2,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { ActiveProfile } from '@apiprofiler/core';
 import type { ProfilerOptions, Runtime } from '@apiprofiler/node';
 import {
+  expressRoutes,
   handleNodeRequest,
   profileOfRequest,
   recordHandlerError,
@@ -51,6 +52,7 @@ export function profiler(options: ProfilerOptions = {}): ProfilerMiddleware {
         const profile = profileOfRequest(request);
         if (profile !== undefined) {
           watchErrors(runtime, expressRequest);
+          watchRoutes(runtime, expressRequest);
           response.once('finish', () => recordRoute(profile, expressRequest));
           response.once('close', () => recordRoute(profile, expressRequest));
         }
@@ -116,4 +118,25 @@ function watchErrors(runtime: Runtime, request: ExpressRequest): void {
       return (original as (...args: unknown[]) => unknown).call(this, incoming, outgoing, watched);
     };
   }
+}
+
+const tables = new WeakMap<object, { routes: ReturnType<typeof expressRoutes>; at: number }>();
+
+/** The route table of the request's application, read again every two seconds at most. */
+function watchRoutes(runtime: Runtime, request: ExpressRequest): void {
+  const app = request.app;
+  if (app === undefined || runtime.routes !== undefined) return;
+  runtime.routes = () => {
+    const cached = tables.get(app);
+    if (cached !== undefined && Date.now() - cached.at < 2000) return cached.routes;
+    let stack: readonly object[] | undefined;
+    try {
+      stack = app._router?.stack ?? app.router?.stack;
+    } catch {
+      stack = undefined;
+    }
+    const routes = expressRoutes(stack);
+    tables.set(app, { routes, at: Date.now() });
+    return routes;
+  };
 }

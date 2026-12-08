@@ -2,7 +2,13 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { readFileSync } from 'node:fs';
 import { dirname, join, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { ActiveProfile, AppInfo, ConfigCollector, ProfileStorage } from '@apiprofiler/core';
+import type {
+  ActiveProfile,
+  AppInfo,
+  ConfigCollector,
+  ProfileStorage,
+  RouteEntry,
+} from '@apiprofiler/core';
 import { FileStorage, findProjectRoot, Recorder } from '@apiprofiler/core';
 import { collectConfig } from './config.ts';
 import { watchConsole } from './console.ts';
@@ -47,6 +53,8 @@ export class Runtime {
   /** Address of the local profiler server, once it listens. */
   localServer: { readonly port: number } | undefined;
   framework: { name: string; version: string } | undefined;
+  /** The application's route table, when its adapter can read it. */
+  routes: (() => readonly RouteEntry[]) | undefined;
   spans: SpanHooks | undefined;
   /** The options given to `start`, kept to merge later calls. */
   userOptions: ProfilerOptions = {};

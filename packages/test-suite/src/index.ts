@@ -3,6 +3,7 @@ import type {
   LogsCollector,
   Profile,
   RequestCollector,
+  RoutingCollector,
 } from '@apiprofiler/core';
 import { MemoryStorage, REDACTED } from '@apiprofiler/core';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -20,6 +21,10 @@ export interface AdapterUnderTest {
   readonly framework: string;
   /** File of the routes: the frames of errors thrown there are the application's. */
   readonly routesFile: string;
+  /** The adapter can read the application's route table (Hono's middleware cannot). */
+  readonly routeTable?: boolean;
+  /** Its route table names the handlers (NestJS registers wrappers). */
+  readonly handlerNames?: boolean;
   start(options: {
     storage: MemoryStorage;
     port: number;
@@ -68,6 +73,24 @@ export function adapterSuite(adapter: AdapterUnderTest): void {
       expect(profile.app.framework?.name).toBe(adapter.framework);
       const logs = profile.collectors['logs'] as LogsCollector;
       expect(logs.entries.map((entry) => entry.message)).toEqual(['loading user 42']);
+    });
+
+    it.skipIf(adapter.routeTable === false)('lists the routes of the application', async () => {
+      const response = await fetch(`${app.url}/users/7`);
+      await response.text();
+      const profile = await profileOf(response);
+      const routing = profile.collectors['routing'] as RoutingCollector | undefined;
+      expect(routing?.route).toBe('/users/:id');
+      const table = (routing?.routes ?? []).map((route) => `${route.method} ${route.path}`);
+      expect(table).toEqual(
+        expect.arrayContaining(['GET /users/:id', 'POST /users', 'GET /error']),
+      );
+      expect(table.some((line) => line.includes('/_profiler'))).toBe(false);
+      if (adapter.handlerNames !== false) {
+        expect(routing?.routes).toEqual(
+          expect.arrayContaining([{ method: 'GET', path: '/users/:id', handler: 'getUser' }]),
+        );
+      }
     });
 
     it('captures the request and response bodies, redacted', async () => {

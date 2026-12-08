@@ -1,6 +1,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { ProfilerOptions } from '@apiprofiler/node';
 import {
+  expressRoutes,
   getRuntime,
   handleNodeRequest,
   profileOfRequest,
@@ -31,6 +32,10 @@ interface PlatformRequest {
   readonly routeOptions?: { readonly url?: string };
   readonly routerPath?: string;
   readonly params?: Record<string, string>;
+  readonly app?: {
+    readonly _router?: { readonly stack?: readonly object[] };
+    readonly router?: { readonly stack?: readonly object[] };
+  };
 }
 
 /** Adds the route, the controller method and the errors of each request to its profile. */
@@ -40,6 +45,21 @@ export class ProfilerInterceptor implements NestInterceptor {
     if (runtime === undefined || context.getType() !== 'http') return next.handle();
     const request = context.switchToHttp().getRequest<PlatformRequest>();
     const profile = profileOfRequest(request.raw ?? request);
+    const app = request.app;
+    if (app !== undefined && runtime.routes === undefined) {
+      // NestJS on Express: its routes are in the Express router.
+      let table: ReturnType<typeof expressRoutes> | undefined;
+      runtime.routes = () => {
+        if (table === undefined) {
+          try {
+            table = expressRoutes(app._router?.stack ?? app.router?.stack);
+          } catch {
+            table = [];
+          }
+        }
+        return table;
+      };
+    }
     if (profile !== undefined) {
       const expressPath = request.route?.path;
       const route =
