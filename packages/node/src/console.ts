@@ -23,9 +23,12 @@ const MAX_MESSAGE = 10_000;
  * used when Node publishes them; otherwise the console methods are wrapped.
  */
 export function watchConsole(runtime: Runtime): () => void {
+  // Node prints a process warning with console.error: the warning itself is recorded already.
+  const nodeWarning = new RegExp(`^\\(node:${process.pid}\\) (?:\\[\\w+\\] )?\\w*Warning: `);
   const record = (method: Method, args: readonly unknown[]): void => {
     const profile = runtime.currentProfile();
     if (profile === undefined) return;
+    if (method === 'error' && typeof args[0] === 'string' && nodeWarning.test(args[0])) return;
     try {
       const message = formatWithOptions({ colors: false, depth: 4 }, ...args);
       const spanId = runtime.spans?.activeSpanId();

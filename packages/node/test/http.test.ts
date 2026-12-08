@@ -37,6 +37,13 @@ beforeAll(async () => {
         return 42;
       });
       response.end(String(value));
+    } else if (url.pathname === '/deprecated') {
+      process.emitWarning('the v1 API is going away', {
+        type: 'DeprecationWarning',
+        code: 'APP001',
+      });
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      response.end('ok');
     } else if (url.pathname === '/old') {
       response.statusCode = 302;
       response.setHeader('location', '/new?from=old');
@@ -281,6 +288,17 @@ describe('request profiles without the preload', () => {
         },
       },
     });
+  });
+
+  it('records a deprecation once, not again as the error Node prints for it', async () => {
+    const response = await fetch(`${app.url}/deprecated`);
+    await response.text();
+    const profile = await waitForProfile(storage, response.headers.get('x-debug-token'));
+    const entries = (profile.collectors['logs'] as LogsCollector).entries;
+    expect(entries.map((entry) => [entry.level, entry.source])).toEqual([
+      ['deprecation', 'process'],
+    ]);
+    expect(profile.summary.alerts).not.toContain('error-log');
   });
 
   it('links the request that follows a redirect to the redirect', async () => {
