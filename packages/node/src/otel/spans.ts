@@ -87,6 +87,14 @@ export function displayName(
   span: Pick<ReadableSpan, 'kind' | 'attributes' | 'name'>,
   route: string | undefined,
 ): string {
+  const statement =
+    dbSystem(span.attributes) === undefined
+      ? undefined
+      : text(span.attributes, 'db.query.text', 'db.statement');
+  if (statement !== undefined) {
+    const line = statement.replace(/\s+/g, ' ').trim();
+    return line.length > 120 ? `${line.slice(0, 119)}…` : line;
+  }
   const method = httpMethod(span.attributes);
   if (method === undefined) return span.name;
   const kind = kindOf(span);
