@@ -2,6 +2,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { ActiveProfile } from '@apiprofiler/core';
 import type { ProfilerOptions, Runtime } from '@apiprofiler/node';
 import {
+  ensureRequestProfile,
   expressRoutes,
   handleNodeRequest,
   profileOfRequest,
@@ -52,6 +53,9 @@ export function profiler(options: ProfilerOptions = {}): ProfilerMiddleware {
     handleNodeRequest(runtime, request, response).then(
       (handled) => {
         if (handled) return;
+        // A server that does not publish Node's HTTP diagnostics channels (Bun's node:http): the
+        // profile opens here.
+        ensureRequestProfile(runtime, request, response);
         const profile = profileOfRequest(request);
         if (profile !== undefined) {
           watchErrors(runtime, expressRequest);

@@ -69,8 +69,13 @@ export function watchConsole(runtime: Runtime): () => void {
   };
 }
 
-/** Whether this Node publishes console calls, tried on a console that writes nowhere. */
+/**
+ * Whether this Node publishes console calls, tried on a console that writes nowhere. Deno's
+ * `node:console` publishes, but its global console, the application's, does not: under Deno the
+ * methods are wrapped.
+ */
 function consoleChannelsArePublished(): boolean {
+  if ((globalThis as { Deno?: unknown }).Deno !== undefined) return false;
   let published = false;
   const probe = (): void => {
     published = true;

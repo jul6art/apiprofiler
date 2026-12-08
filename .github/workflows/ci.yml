@@ -69,6 +69,26 @@ jobs:
       # and the MCP server there, as a user would.
       - run: npm run smoke
 
+  runtimes:
+    name: Bun and Deno
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          cache: npm
+      - uses: oven-sh/setup-bun@v2
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - run: npm ci
+      - run: npm run build
+      # Hono, Express and Fastify answer a request under each, and their profiles are read back.
+      - run: npx vitest run packages/node/test/runtimes.test.ts
+
   bench:
     name: Latency bench (${{ matrix.app }})
     runs-on: ubuntu-latest

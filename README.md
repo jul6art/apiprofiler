@@ -176,7 +176,8 @@ rendered from a template and an e-mail.
 
 Next: the spec's v2 (translations, serializer, migrations, Socket.IO, LLM calls, custom collectors).
 
-Not covered yet: Bun and Deno. Oracle is instrumented, without an Oracle database in the test suite.
+Not covered yet: the preload under Bun and Deno, migrations under MySQL. Oracle is instrumented,
+without an Oracle database in the test suite.
 
 **The profile is a documented format**: its JSON schema ships with `@apiprofiler/core`
 (`@apiprofiler/core/profile.schema.json`), versioned with `schemaVersion`, for the tools that read
@@ -211,8 +212,11 @@ the preload then leaves its libraries alone.
 
 ## Requirements
 
-- **Node.js 22.15 or later** (the floor set by `@fastify/otel`). Bun and Deno are not covered by the
-  first release.
+- **Node.js 22.15 or later** (the floor set by `@fastify/otel`).
+- **Bun 1.x and Deno 2.x** with Hono (through `Bun.serve` and `Deno.serve`), Express and Fastify:
+  each request gets its profile, with what the adapter records (request and response, route,
+  logs, errors), and the UI; a CI job runs it. The preload is Node's: under Bun and Deno, the
+  database, outgoing calls and the other libraries it instruments are not profiled.
 
 ## Performance
 
