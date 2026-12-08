@@ -96,6 +96,58 @@ describe('handleUiRequest', () => {
     expect((await get('/latest'))?.headers.get('location')).toBe(`/_profiler/${newest.token}`);
   });
 
+  it('compares two profiles, and serves the page of the comparison', async () => {
+    const before = profile({
+      durationMs: 40,
+      summary: {
+        method: 'GET',
+        url: '/orders',
+        status: 200,
+        counts: { ...emptyCounts(), queries: 6 },
+        alerts: ['n+1'],
+      },
+      collectors: {
+        db: {
+          queries: Array.from({ length: 6 }, (_, index) => ({
+            id: index + 1,
+            system: 'postgresql',
+            statement: 'SELECT * FROM items WHERE order_id = $1',
+            normalized: 'SELECT * FROM items WHERE order_id = $1',
+            start: index,
+            durationMs: 1,
+          })),
+        },
+      },
+    });
+    const after = profile({
+      durationMs: 10,
+      summary: {
+        method: 'GET',
+        url: '/orders',
+        status: 200,
+        counts: { ...emptyCounts(), queries: 1 },
+        alerts: [],
+      },
+    });
+    await storage.write(before);
+    await storage.write(after);
+    const response = await get(`/api/compare?base=${before.token}&head=${after.token}`);
+    expect(response?.status).toBe(200);
+    expect(await response?.json()).toMatchObject({
+      base: { token: before.token, durationMs: 40 },
+      head: { token: after.token, durationMs: 10 },
+      durationMs: { base: 40, head: 10, change: -30 },
+      counts: { queries: { base: 6, head: 1 } },
+      queriesRemoved: [{ query: 'SELECT * FROM items WHERE order_id = $1', count: 6 }],
+      alertsRemoved: ['n+1'],
+    });
+    expect((await get(`/api/compare?base=${before.token}&head=nope`))?.status).toBe(400);
+    expect((await get(`/api/compare?base=${before.token}&head=${generate()}`))?.status).toBe(404);
+    expect((await get('/compare?head=x'))?.headers.get('content-type')).toBe(
+      'text/html; charset=utf-8',
+    );
+  });
+
   it('lists and reads profiles', async () => {
     const parent = profile();
     const child = profile({

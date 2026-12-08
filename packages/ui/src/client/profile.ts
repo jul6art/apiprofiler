@@ -127,6 +127,16 @@ function view(root: HTMLElement, profile: Profile, children: readonly ProfileHea
           { class: 'band-meta' },
           `Profiled ${clock(profile.startedAt)} · `,
           chip(profile.token, 'Copy the token'),
+          h(
+            'a',
+            {
+              class: 'band-link',
+              href: `${BASE}/compare?head=${profile.token}`,
+              title: 'Compare this profile with an earlier one',
+            },
+            icon('compare', 14),
+            'Compare',
+          ),
         ),
         blocks: blocks(profile, go),
       },
@@ -354,6 +364,7 @@ function relations(profile: Profile, children: readonly ProfileHeader[]): Child 
 function panelOfAlert(code: string): string | undefined {
   if (code === 'n+1' || code === 'duplicate-query' || code === 'slow-query') return 'db';
   if (code === 'resolver-loop') return 'graphql';
+  if (code === 'llm-duplicate' || code === 'llm-loop') return 'llm';
   if (code === 'error-log' || code === 'deprecation') return 'logs';
   if (code === 'unhandled-rejection') return 'exception';
   if (code === 'event-loop-blocked' || code === 'profiler-overhead') return 'performance';

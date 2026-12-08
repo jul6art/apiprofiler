@@ -46,6 +46,8 @@ export type {
   ViewsCollector,
 } from './collectors.ts';
 export { BUILT_IN_PANELS } from './collectors.ts';
+export type { ProfileComparison } from './compare.ts';
+export { compareProfiles } from './compare.ts';
 export type { DiagnoseInput, Thresholds } from './diagnose.ts';
 export { alertCodes, DEFAULT_THRESHOLDS, diagnose } from './diagnose.ts';
 export type { FileStorageOptions } from './file-storage.ts';

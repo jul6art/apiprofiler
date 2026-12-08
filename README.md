@@ -97,6 +97,9 @@ rendered from a template and an e-mail.
   and the fetch and XHR calls they make, each linked to its own profile; a page reached through a
   redirect links to the redirect's profile. A frontend served by Vite gets the same bar, listing its
   calls to the API, with `@apiprofiler/vite`.
+- **Before and after:** the Compare button of a profile sets it against an earlier profile of the
+  same route: duration, queries and outgoing calls added or gone, new exceptions and logs, alerts
+  fixed or raised. The proof that a change of code did what it should.
 - **Commands and jobs:** `npx apiprofiler run -- node scripts/migrate.js` profiles a script, a
   migration or a job as a whole, with its exit code. A job a BullMQ worker processes gets a profile
   of its own, linked to the request that queued it; RabbitMQ and Kafka consumers get a job profile

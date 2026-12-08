@@ -12,7 +12,7 @@ import type {
   RequestCollector,
   SpanRecord,
 } from '@apiprofiler/core';
-import { isProfileToken, tokenTime } from '@apiprofiler/core';
+import { compareProfiles as compareOf, isProfileToken, tokenTime } from '@apiprofiler/core';
 
 /**
  * The answer of a tool: `message`, written by the profiler from numbers and tokens only, and
@@ -339,76 +339,7 @@ export async function compareProfiles(
   const head = await find(storage, input.head);
   if (typeof head === 'string') return notFound(`Head: ${head}`);
 
-  const queries = (profile: Profile): Map<string, number> => {
-    const counts = new Map<string, number>();
-    for (const query of (
-      profile.collectors['db'] as { queries?: { normalized: string }[] } | undefined
-    )?.queries ?? []) {
-      counts.set(query.normalized, (counts.get(query.normalized) ?? 0) + 1);
-    }
-    return counts;
-  };
-  const baseQueries = queries(base);
-  const headQueries = queries(head);
-  const added: { query: string; count: number }[] = [];
-  const removed: { query: string; count: number }[] = [];
-  for (const query of new Set([...baseQueries.keys(), ...headQueries.keys()])) {
-    const difference = (headQueries.get(query) ?? 0) - (baseQueries.get(query) ?? 0);
-    if (difference > 0) added.push({ query, count: difference });
-    if (difference < 0) removed.push({ query, count: -difference });
-  }
-
-  const messages = (profile: Profile): Set<string> =>
-    new Set(
-      (
-        (
-          profile.collectors['logs'] as
-            | { entries?: { level: string; message: string }[] }
-            | undefined
-        )?.entries ?? []
-      )
-        .filter(
-          (entry) => entry.level !== 'debug' && entry.level !== 'info' && entry.level !== 'log',
-        )
-        .map((entry) => `${entry.level}: ${entry.message}`),
-    );
-  const errors = (profile: Profile): Set<string> =>
-    new Set(
-      (
-        (
-          profile.collectors['exception'] as
-            | { errors?: { name: string; message: string }[] }
-            | undefined
-        )?.errors ?? []
-      ).map((error) => `${error.name}: ${error.message}`),
-    );
-  const baseLogs = messages(base);
-  const baseErrors = errors(base);
-  const baseAlerts = new Set(base.summary.alerts);
-  const headAlerts = new Set(head.summary.alerts);
-
-  const data = {
-    base: summaryOf(base),
-    head: summaryOf(head),
-    durationMs: {
-      base: base.durationMs,
-      head: head.durationMs,
-      change: round(head.durationMs - base.durationMs),
-    },
-    status: { base: base.summary.status, head: head.summary.status },
-    counts: Object.fromEntries(
-      Object.entries(head.summary.counts).map(([name, value]) => [
-        name,
-        { base: base.summary.counts[name as keyof typeof base.summary.counts], head: value },
-      ]),
-    ),
-    queriesAdded: added,
-    queriesRemoved: removed,
-    newLogs: [...messages(head)].filter((message) => !baseLogs.has(message)),
-    newExceptions: [...errors(head)].filter((error) => !baseErrors.has(error)),
-    alertsAdded: [...headAlerts].filter((code) => !baseAlerts.has(code)),
-    alertsRemoved: [...baseAlerts].filter((code) => !headAlerts.has(code)),
-  };
+  const data = { base: summaryOf(base), head: summaryOf(head), ...compareOf(base, head) };
   const change =
     base.durationMs === 0 ? 0 : ((head.durationMs - base.durationMs) / base.durationMs) * 100;
   const parts = [

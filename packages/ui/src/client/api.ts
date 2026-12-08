@@ -1,4 +1,4 @@
-import type { Profile, ProfileHeader } from '@apiprofiler/core';
+import type { Profile, ProfileComparison, ProfileHeader } from '@apiprofiler/core';
 
 function meta(name: string): string {
   return document.querySelector<HTMLMetaElement>(`meta[name="${name}"]`)?.content ?? '';
@@ -53,4 +53,34 @@ export async function childProfiles(token: string): Promise<ProfileHeader[]> {
     headers: { accept: 'application/json' },
   });
   return response.ok ? ((await response.json()) as ProfileHeader[]) : [];
+}
+
+/** The header of a profile: its summary, without its panels. */
+export async function readHeader(token: string): Promise<ProfileHeader> {
+  const response = await fetch(`${BASE}/api/profiles/${token}/summary`, {
+    headers: { accept: 'application/json' },
+  });
+  const body = (await response.json().catch(() => ({}))) as ProfileHeader & { error?: string };
+  if (!response.ok)
+    throw new Error(body.error ?? `The profile could not be read (${response.status}).`);
+  return body;
+}
+
+/** What changed between two profiles, the head against the base. */
+export async function compareProfiles(
+  base: string,
+  head: string,
+): Promise<ProfileComparison & { base: ProfileHeader; head: ProfileHeader }> {
+  const query = new URLSearchParams({ base, head });
+  const response = await fetch(`${BASE}/api/compare?${query.toString()}`, {
+    headers: { accept: 'application/json' },
+  });
+  const body = (await response.json().catch(() => ({}))) as ProfileComparison & {
+    base: ProfileHeader;
+    head: ProfileHeader;
+    error?: string;
+  };
+  if (!response.ok)
+    throw new Error(body.error ?? `The profiles could not be compared (${response.status}).`);
+  return body;
 }

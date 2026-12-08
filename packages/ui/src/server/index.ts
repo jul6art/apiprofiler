@@ -4,12 +4,14 @@ import { fileURLToPath } from 'node:url';
 import type {
   AlertCode,
   MailsCollector,
+  Profile,
   ProfileQuery,
   ProfileStorage,
   ProfileType,
 } from '@apiprofiler/core';
 import {
   ALERT_CODES,
+  compareProfiles,
   isProfileToken,
   MAX_LIST_LIMIT,
   PROFILE_TYPES,
@@ -82,7 +84,7 @@ export async function handleUiRequest(
   const { subPath, basePath, storage } = context;
   const url = new URL(request.url);
 
-  if (subPath === '/' || subPath === '') return page(context);
+  if (subPath === '/' || subPath === '' || subPath === '/compare') return page(context);
   if (subPath === '/latest') {
     const [latest] = await storage.list({ limit: 1 });
     return redirect(latest === undefined ? `${basePath}/` : `${basePath}/${latest.token}`);
@@ -114,6 +116,19 @@ export async function handleUiRequest(
     );
   }
 
+  if (subPath === '/api/compare') {
+    const tokens = [url.searchParams.get('base') ?? '', url.searchParams.get('head') ?? ''];
+    if (!tokens.every(isProfileToken))
+      return json({ error: 'Give the tokens of two profiles: base and head.' }, 400);
+    const [base, head] = await Promise.all(tokens.map((token) => storage.read(token)));
+    if (base === undefined || head === undefined)
+      return json(
+        { error: `Profile not found: ${base === undefined ? tokens[0] : tokens[1]}.` },
+        404,
+      );
+    return json({ base: headerOf(base), head: headerOf(head), ...compareProfiles(base, head) });
+  }
+
   const mail = /^\/api\/profiles\/([0-9a-z]{14})\/mails\/(\d{1,4})$/.exec(subPath);
   if (mail !== null) {
     const profile = await storage.read(mail[1] as string);
@@ -125,6 +140,12 @@ export async function handleUiRequest(
   const token = subPath.slice(1);
   if (isProfileToken(token)) return page(context);
   return undefined;
+}
+
+/** The header of a profile, as the list gives it. */
+function headerOf(profile: Profile): Record<string, unknown> {
+  const { token, type, startedAt, durationMs, parentToken, summary, app } = profile;
+  return { token, type, startedAt, durationMs, parentToken, summary, app };
 }
 
 /** Reads the filters of the list from a query string. */

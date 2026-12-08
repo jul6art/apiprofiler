@@ -1,4 +1,5 @@
 import { BASE } from './api.ts';
+import { renderCompare } from './compare.ts';
 import { renderList } from './list.ts';
 import { renderProfile } from './profile.ts';
 
@@ -8,5 +9,6 @@ const path = location.pathname.startsWith(BASE)
   : location.pathname;
 const token = /^\/([0-9a-z]{14})\/?$/.exec(path)?.[1];
 
-if (token === undefined) renderList(root);
+if (path === '/compare') void renderCompare(root, new URLSearchParams(location.search));
+else if (token === undefined) renderList(root);
 else void renderProfile(root, token);
