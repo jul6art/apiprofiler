@@ -342,6 +342,7 @@ export class ActiveProfile {
   #openSpans = 0;
   #settleTimer: NodeJS.Timeout | undefined;
   #profilerTime = 0;
+  #timing = true;
   readonly #heapUsedStart: number;
   #request: Omit<RequestCollector, 'response'> | undefined;
   #response: RequestCollector['response'];
@@ -354,6 +355,8 @@ export class ActiveProfile {
   readonly #dumps: DumpRecord[] = [];
   readonly #blocks: EventLoopBlock[] = [];
   readonly #custom = new Map<string, unknown[]>();
+  readonly #seenErrors = new WeakSet<object>();
+  readonly #seenErrorKeys = new Set<string>();
   readonly #dropped: Record<string, number> = {};
   #maxDelay = 0;
 
@@ -497,7 +500,10 @@ export class ActiveProfile {
     });
   }
 
-  /** Records an error; the same error object is recorded once per profile. */
+  /**
+   * Records an error once per profile: the same error object, or the same error seen twice
+   * (by an adapter, then as the exception event of a span), is kept once.
+   */
   addException(
     record: Omit<ExceptionRecord, 'start'> & { readonly time?: number },
     error?: unknown,
@@ -507,14 +513,16 @@ export class ActiveProfile {
         if (this.#seenErrors.has(error)) return;
         this.#seenErrors.add(error);
       }
+      const frame = record.frames[0];
+      const key = `${record.name}: ${record.message} @ ${frame?.file ?? ''}:${frame?.line ?? ''}`;
+      if (this.#seenErrorKeys.has(key)) return;
+      this.#seenErrorKeys.add(key);
       if (!this.#hasRoom('exception', this.#errors.length, this.#recorder.limits.exceptions))
         return;
       const { time, ...rest } = record;
       this.#errors.push({ ...rest, start: this.offset(time) });
     });
   }
-
-  readonly #seenErrors = new WeakSet<object>();
 
   addDump(value: unknown, origin?: CodeLocation, label?: string): void {
     this.#record(() => {
@@ -574,7 +582,12 @@ export class ActiveProfile {
 
   /** Time spent by the profiler for this profile, in milliseconds. */
   addProfilerTime(ms: number): void {
-    this.#profilerTime += ms;
+    if (this.#timing) this.#profilerTime += ms;
+  }
+
+  /** What is recorded from now on happens after the response is sent: it is not overhead. */
+  stopTiming(): void {
+    this.#timing = false;
   }
 
   /** A span of this profile started: the profile waits for it before it is written. */
@@ -619,7 +632,6 @@ export class ActiveProfile {
   }
 
   #build(): MutableProfile {
-    const started = performance.now();
     const endTime = this.#endTime ?? this.#recorder.now();
     const durationMs = Math.max(0, endTime - this.startTime);
     const spans = [...this.#spans].sort((a, b) => a.start - b.start);
@@ -668,20 +680,12 @@ export class ActiveProfile {
       collectors[name] = custom;
     }
 
-    // The profiler's own time includes this build, measured up to here.
-    this.#profilerTime += performance.now() - started;
+    // Only the time spent while the profile was open counts: this build runs after the
+    // response is sent and adds nothing to the request.
     const alerts: Alert[] = diagnose(
-      {
-        durationMs,
-        db,
-        logs,
-        exception,
-        performance: { ...performanceData, profilerTimeMs: this.#profilerTime },
-        dropped: this.#dropped,
-      },
+      { durationMs, db, logs, exception, performance: performanceData, dropped: this.#dropped },
       this.#recorder.thresholds,
     );
-    collectors['performance'] = { ...performanceData, profilerTimeMs: this.#profilerTime };
 
     const counts: ProfileCounts = {
       queries: this.#queries.length + (this.#dropped['db'] ?? 0),
@@ -771,7 +775,7 @@ export class ActiveProfile {
     } catch (error) {
       this.#recorder.reportError(error);
     } finally {
-      this.#profilerTime += performance.now() - started;
+      if (this.#timing) this.#profilerTime += performance.now() - started;
     }
   }
 }

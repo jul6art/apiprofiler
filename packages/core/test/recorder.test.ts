@@ -289,4 +289,38 @@ describe('Recorder', () => {
     });
     expect(stored?.summary.counts.dumps).toBe(1);
   });
+
+  it('records an error seen twice, by an adapter and in a span, once', async () => {
+    const { recorder, storage } = createTestRecorder();
+    const profile = recorder.open({ type: 'request' });
+    const frames = [{ file: '/app/a.js', line: 3, app: true }];
+    profile.addException(
+      { name: 'Error', message: 'twice', stack: 'a', frames, source: 'handler' },
+      new Error('twice'),
+    );
+    profile.addException({ name: 'Error', message: 'twice', stack: 'b', frames, source: 'span' });
+    profile.end();
+    await recorder.flush();
+    expect((await storage.read(profile.token))?.summary.counts.exceptions).toBe(1);
+  });
+
+  it('counts as overhead only the time spent before the response, above a floor', async () => {
+    let now = 0;
+    const { recorder, storage } = createTestRecorder({ now: () => now });
+    const fast = recorder.open({ type: 'request' });
+    fast.addProfilerTime(1);
+    now = 2;
+    fast.end();
+    const slow = recorder.open({ type: 'request' });
+    slow.addProfilerTime(3);
+    slow.stopTiming();
+    slow.addProfilerTime(100);
+    now = 12;
+    slow.end();
+    await recorder.flush();
+    expect((await storage.read(fast.token))?.summary.alerts).toEqual([]);
+    const stored = await storage.read(slow.token);
+    expect(stored?.summary.alerts).toEqual(['profiler-overhead']);
+    expect(stored?.alerts[0]?.message).toBe('The profiler took 3 ms of this 10 ms profile.');
+  });
 });

@@ -123,16 +123,20 @@ export interface CodeSnippet {
 
 export type ExceptionSource = 'handler' | 'uncaught' | 'unhandled-rejection' | 'span';
 
-export interface ExceptionRecord {
+/** An error and its chain of causes. */
+export interface ExceptionDetails {
   readonly name: string;
   readonly message: string;
   readonly stack: string;
   readonly frames: readonly StackFrame[];
-  readonly source: ExceptionSource;
-  readonly start: number;
   readonly code?: string;
   readonly snippet?: CodeSnippet;
-  readonly cause?: ExceptionRecord;
+  readonly cause?: ExceptionDetails;
+}
+
+export interface ExceptionRecord extends ExceptionDetails {
+  readonly source: ExceptionSource;
+  readonly start: number;
 }
 
 export interface ExceptionCollector {

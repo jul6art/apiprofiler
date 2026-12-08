@@ -16,6 +16,8 @@ export interface Thresholds {
   readonly eventLoopBlockMs: number;
   /** Share of the profile's duration spent in the profiler, from 0 to 1. */
   readonly profilerOverhead: number;
+  /** Profiler time below which the overhead is not reported, whatever its share. */
+  readonly profilerOverheadMinMs: number;
 }
 
 export const DEFAULT_THRESHOLDS: Thresholds = {
@@ -23,6 +25,7 @@ export const DEFAULT_THRESHOLDS: Thresholds = {
   slowQueryMs: 100,
   eventLoopBlockMs: 50,
   profilerOverhead: 0.1,
+  profilerOverheadMinMs: 2,
 };
 
 export interface DiagnoseInput {
@@ -63,7 +66,10 @@ export function diagnose(
   }
 
   const profilerTimeMs = input.performance?.profilerTimeMs ?? 0;
-  if (input.durationMs > 0 && profilerTimeMs > input.durationMs * thresholds.profilerOverhead) {
+  if (
+    profilerTimeMs >= thresholds.profilerOverheadMinMs &&
+    profilerTimeMs > input.durationMs * thresholds.profilerOverhead
+  ) {
     alerts.push({
       code: 'profiler-overhead',
       severity: 'warning',

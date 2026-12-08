@@ -10,6 +10,7 @@ export type {
   DumpRecord,
   EventLoopBlock,
   ExceptionCollector,
+  ExceptionDetails,
   ExceptionRecord,
   ExceptionSource,
   Headers,
