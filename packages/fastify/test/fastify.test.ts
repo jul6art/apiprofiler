@@ -8,6 +8,7 @@ import profiler from '../src/index.ts';
 adapterSuite({
   framework: 'fastify',
   routesFile: fileURLToPath(import.meta.url),
+  validation: true,
   async start({ storage, port }: { storage: MemoryStorage; port: number }) {
     const app = Fastify();
     await app.register(profiler, { storage, port });
@@ -22,6 +23,21 @@ adapterSuite({
     app.get('/error', async function fail() {
       throw new Error('boom');
     });
+    app.post(
+      '/signup',
+      {
+        schema: {
+          body: {
+            type: 'object',
+            required: ['email'],
+            properties: { email: { type: 'string', format: 'email' } },
+          },
+        },
+      },
+      async function signup(request) {
+        return request.body;
+      },
+    );
     const address = await app.listen({ port: 0, host: '127.0.0.1' });
     return {
       url: address.replace('127.0.0.1', 'localhost'),

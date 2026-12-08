@@ -1,4 +1,4 @@
-import type { RouteEntry } from '@apiprofiler/core';
+import type { RouteEntry, ValidationInput } from '@apiprofiler/core';
 import type { ProfilerOptions } from '@apiprofiler/node';
 import {
   handleNodeRequest,
@@ -82,7 +82,10 @@ const plugin: FastifyPluginAsync<ProfilerOptions> = async (fastify, options) => 
   });
 
   fastify.addHook('onError', async (request, _reply, error) => {
-    recordHandlerError(runtime, profileOfRequest(request.raw), error);
+    const profile = profileOfRequest(request.raw);
+    const failure = validationFailure(error);
+    if (failure === undefined) recordHandlerError(runtime, profile, error);
+    else profile?.addValidationFailure(failure);
   });
 };
 
@@ -94,3 +97,40 @@ const profiler: FastifyPluginAsync<ProfilerOptions> = fastifyPlugin(plugin, {
 
 export default profiler;
 export { profiler };
+
+interface SchemaError {
+  readonly instancePath?: unknown;
+  readonly keyword?: unknown;
+  readonly message?: unknown;
+  readonly params?: { readonly missingProperty?: unknown };
+}
+
+/** The errors of a schema validation (Ajv's, as Fastify attaches them), by path. */
+function validationFailure(error: unknown): ValidationInput | undefined {
+  const { validation, validationContext } = error as {
+    validation?: unknown;
+    validationContext?: unknown;
+  };
+  if (!Array.isArray(validation)) return undefined;
+  return {
+    source: 'fastify',
+    ...(typeof validationContext === 'string' ? { location: validationContext } : {}),
+    errors: (validation as SchemaError[]).map((item) => {
+      // `/items/0/name` reads `items.0.name`; a missing property is named in the params.
+      const pointer = typeof item.instancePath === 'string' ? item.instancePath : '';
+      const missing = item.params?.missingProperty;
+      const path = [
+        ...pointer
+          .split('/')
+          .slice(1)
+          .map((part) => part.replaceAll('~1', '/').replaceAll('~0', '~')),
+        ...(typeof missing === 'string' ? [missing] : []),
+      ].join('.');
+      return {
+        ...(path === '' ? {} : { path }),
+        message: typeof item.message === 'string' ? item.message : 'invalid',
+        ...(typeof item.keyword === 'string' ? { keyword: item.keyword } : {}),
+      };
+    }),
+  };
+}

@@ -4,6 +4,7 @@ import type {
   Profile,
   RequestCollector,
   RoutingCollector,
+  ValidationCollector,
 } from '@apiprofiler/core';
 import { MemoryStorage, REDACTED } from '@apiprofiler/core';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -13,7 +14,9 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
  *
  * - `GET /users/:id`, handler `getUser`: logs `loading user <id>`, answers `{ "id": <id> }`;
  * - `POST /users`, handler `createUser`: answers the JSON body it received;
- * - `GET /error`, handler `fail`: throws `new Error('boom')`, the framework answers 500.
+ * - `GET /error`, handler `fail`: throws `new Error('boom')`, the framework answers 500;
+ * - with `validation`, `POST /signup` validates its body: `email`, required, must be an e-mail
+ *   address; the framework answers 400.
  *
  * The adapter is given `options`, which carry a memory storage.
  */
@@ -25,6 +28,8 @@ export interface AdapterUnderTest {
   readonly routeTable?: boolean;
   /** Its route table names the handlers (NestJS registers wrappers). */
   readonly handlerNames?: boolean;
+  /** The framework validates inputs, and the adapter records what it refuses. */
+  readonly validation?: boolean;
   start(options: {
     storage: MemoryStorage;
     port: number;
@@ -117,6 +122,25 @@ export function adapterSuite(adapter: AdapterUnderTest): void {
       expect(errors).toHaveLength(1);
       expect(errors[0]).toMatchObject({ name: 'Error', message: 'boom', source: 'handler' });
       expect(errors[0]?.frames.find((frame) => frame.app)?.file).toBe(adapter.routesFile);
+    });
+
+    it.runIf(adapter.validation === true)('records the inputs the framework refuses', async () => {
+      const response = await fetch(`${app.url}/signup`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ email: 'nope' }),
+      });
+      expect(response.status).toBe(400);
+      await response.text();
+      const profile = await profileOf(response);
+      const failures = (profile.collectors['validation'] as ValidationCollector | undefined)
+        ?.failures;
+      expect(failures).toHaveLength(1);
+      expect(failures?.[0]?.source).toBe(adapter.framework);
+      expect(failures?.[0]?.errors.length).toBeGreaterThan(0);
+      expect(JSON.stringify(failures?.[0]?.errors)).toContain('email');
+      // A refused input is not an error of the application.
+      expect(profile.summary.counts.exceptions).toBe(0);
     });
 
     it('serves the profiler under /_profiler, to local requests only', async () => {

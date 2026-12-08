@@ -1,4 +1,5 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import type { ValidationInput } from '@apiprofiler/core';
 import type { ProfilerOptions } from '@apiprofiler/node';
 import {
   expressRoutes,
@@ -72,13 +73,36 @@ export class ProfilerInterceptor implements NestInterceptor {
     }
     return next.handle().pipe(
       catchError((error: unknown) => {
-        recordHandlerError(runtime, profile, error);
+        const failure = validationFailure(error);
+        if (failure === undefined) recordHandlerError(runtime, profile, error);
+        else profile?.addValidationFailure(failure);
         return throwError(() => error);
       }),
     );
   }
 }
 Injectable()(ProfilerInterceptor);
+
+/**
+ * The messages of an input a pipe refused: ValidationPipe throws a 400 whose `message` is the list
+ * of class-validator's messages (`email must be an email`).
+ */
+function validationFailure(error: unknown): ValidationInput | undefined {
+  try {
+    const exception = error as { getStatus?: unknown; getResponse?: unknown } | null;
+    if (typeof exception?.getStatus !== 'function' || typeof exception.getResponse !== 'function')
+      return undefined;
+    if (exception.getStatus() !== 400) return undefined;
+    const message = (exception.getResponse() as { message?: unknown } | null)?.message;
+    if (!Array.isArray(message) || message.length === 0) return undefined;
+    return {
+      source: 'nestjs',
+      errors: message.map((item: unknown) => ({ message: String(item) })),
+    };
+  } catch {
+    return undefined;
+  }
+}
 
 /** Serves the profiler under its path; every other request goes on. */
 export class ProfilerMiddleware implements NestMiddleware {

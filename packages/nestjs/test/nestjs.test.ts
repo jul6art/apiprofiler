@@ -4,7 +4,8 @@ import { fileURLToPath } from 'node:url';
 import type { MemoryStorage } from '@apiprofiler/core';
 import { getRuntime } from '@apiprofiler/node';
 import { adapterSuite } from '@apiprofiler/test-suite';
-import { Body, Controller, Get, Module, Param, Post } from '@nestjs/common';
+import type { PipeTransform } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Get, Module, Param, Post } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { ProfilerModule } from '../src/index.ts';
 
@@ -22,6 +23,19 @@ class UsersController {
   fail(): never {
     throw new Error('boom');
   }
+
+  signup(body: unknown): unknown {
+    return body;
+  }
+}
+
+/** Refuses a body as ValidationPipe does, without class-validator. */
+class SignupPipe implements PipeTransform {
+  transform(value: { email?: unknown } | undefined): unknown {
+    if (typeof value?.email !== 'string' || !value.email.includes('@'))
+      throw new BadRequestException(['email must be an email']);
+    return value;
+  }
 }
 Controller()(UsersController);
 const method = (name: keyof UsersController) =>
@@ -35,11 +49,14 @@ Param('id')(UsersController.prototype, 'getUser', 0);
 Post('users')(...method('createUser'));
 Body()(UsersController.prototype, 'createUser', 0);
 Get('error')(...method('fail'));
+Post('signup')(...method('signup'));
+Body(new SignupPipe())(UsersController.prototype, 'signup', 0);
 
 adapterSuite({
   framework: 'nestjs',
   routesFile: fileURLToPath(import.meta.url),
   handlerNames: false,
+  validation: true,
   async start({ storage, port }: { storage: MemoryStorage; port: number }) {
     class AppModule {}
     Module({
