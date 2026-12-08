@@ -8,6 +8,7 @@ import {
   profileOfRequest,
   recordHandlerError,
   startAdapter,
+  watchExpressViews,
 } from '@apiprofiler/node';
 import type {
   CallHandler,
@@ -47,6 +48,8 @@ export class ProfilerInterceptor implements NestInterceptor {
     const request = context.switchToHttp().getRequest<PlatformRequest>();
     const profile = profileOfRequest(request.raw ?? request);
     const app = request.app;
+    // NestJS on Express: `@Render()` goes through Express's res.render.
+    if (app !== undefined) watchExpressViews(context.switchToHttp().getResponse<object>());
     if (app !== undefined && runtime.routes === undefined) {
       // NestJS on Express: its routes are in the Express router.
       let table: ReturnType<typeof expressRoutes> | undefined;

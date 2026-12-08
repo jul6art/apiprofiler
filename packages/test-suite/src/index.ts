@@ -5,6 +5,7 @@ import type {
   RequestCollector,
   RoutingCollector,
   ValidationCollector,
+  ViewsCollector,
 } from '@apiprofiler/core';
 import { MemoryStorage, REDACTED } from '@apiprofiler/core';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -16,7 +17,9 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
  * - `POST /users`, handler `createUser`: answers the JSON body it received;
  * - `GET /error`, handler `fail`: throws `new Error('boom')`, the framework answers 500;
  * - with `validation`, `POST /signup` validates its body: `email`, required, must be an e-mail
- *   address; the framework answers 400.
+ *   address; the framework answers 400;
+ * - with `views`, `GET /page` renders the template `page` (`<h1>{{title}}</h1>`) with
+ *   `{ "title": "Hello" }`.
  *
  * The adapter is given `options`, which carry a memory storage.
  */
@@ -30,6 +33,8 @@ export interface AdapterUnderTest {
   readonly handlerNames?: boolean;
   /** The framework validates inputs, and the adapter records what it refuses. */
   readonly validation?: boolean;
+  /** The framework renders templates, and the adapter records them. */
+  readonly views?: boolean;
   start(options: {
     storage: MemoryStorage;
     port: number;
@@ -141,6 +146,18 @@ export function adapterSuite(adapter: AdapterUnderTest): void {
       expect(JSON.stringify(failures?.[0]?.errors)).toContain('email');
       // A refused input is not an error of the application.
       expect(profile.summary.counts.exceptions).toBe(0);
+    });
+
+    it.runIf(adapter.views === true)('records the templates the application renders', async () => {
+      const response = await fetch(`${app.url}/page`);
+      expect(response.status).toBe(200);
+      expect(await response.text()).toContain('<h1>Hello</h1>');
+      const profile = await profileOf(response);
+      const renders = (profile.collectors['views'] as ViewsCollector | undefined)?.renders;
+      expect(renders).toHaveLength(1);
+      expect(renders?.[0]).toMatchObject({ template: 'page', keys: ['title'] });
+      expect(renders?.[0]?.durationMs).toBeGreaterThanOrEqual(0);
+      expect(renders?.[0]?.error).toBeUndefined();
     });
 
     it('serves the profiler under /_profiler, to local requests only', async () => {

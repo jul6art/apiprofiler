@@ -18,3 +18,4 @@ export {
   toFetchRequest,
   writeFetchResponse,
 } from './server.ts';
+export { watchExpressViews } from './views.ts';

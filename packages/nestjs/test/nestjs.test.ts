@@ -1,12 +1,23 @@
 import 'reflect-metadata';
+import { readFile } from 'node:fs/promises';
 import type { AddressInfo } from 'node:net';
 import { fileURLToPath } from 'node:url';
 import type { MemoryStorage } from '@apiprofiler/core';
 import { getRuntime } from '@apiprofiler/node';
 import { adapterSuite } from '@apiprofiler/test-suite';
 import type { PipeTransform } from '@nestjs/common';
-import { BadRequestException, Body, Controller, Get, Module, Param, Post } from '@nestjs/common';
+import {
+  BadRequestException,
+  Body,
+  Controller,
+  Get,
+  Module,
+  Param,
+  Post,
+  Render,
+} from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
+import type { NestExpressApplication } from '@nestjs/platform-express';
 import { ProfilerModule } from '../src/index.ts';
 
 // Decorators applied as functions: the tests run without TypeScript's decorator syntax.
@@ -26,6 +37,10 @@ class UsersController {
 
   signup(body: unknown): unknown {
     return body;
+  }
+
+  page(): { title: string } {
+    return { title: 'Hello' };
   }
 }
 
@@ -51,19 +66,43 @@ Body()(UsersController.prototype, 'createUser', 0);
 Get('error')(...method('fail'));
 Post('signup')(...method('signup'));
 Body(new SignupPipe())(UsersController.prototype, 'signup', 0);
+Get('page')(...method('page'));
+Render('page')(...method('page'));
+
+/** A template engine of one line: `{{name}}` reads the data. */
+function renderHtml(
+  file: string,
+  data: object,
+  callback: (error: unknown, html?: string) => void,
+): void {
+  readFile(file, 'utf8').then(
+    (template) =>
+      callback(
+        null,
+        template.replaceAll(/\{\{(\w+)\}\}/g, (_, key: string) =>
+          String((data as Record<string, unknown>)[key]),
+        ),
+      ),
+    callback,
+  );
+}
 
 adapterSuite({
   framework: 'nestjs',
   routesFile: fileURLToPath(import.meta.url),
   handlerNames: false,
   validation: true,
+  views: true,
   async start({ storage, port }: { storage: MemoryStorage; port: number }) {
     class AppModule {}
     Module({
       imports: [ProfilerModule.forRoot({ storage, port })],
       controllers: [UsersController],
     })(AppModule);
-    const app = await NestFactory.create(AppModule, { logger: false });
+    const app = await NestFactory.create<NestExpressApplication>(AppModule, { logger: false });
+    app.engine('html', renderHtml);
+    app.setBaseViewsDir(fileURLToPath(new URL('views', import.meta.url)));
+    app.setViewEngine('html');
     await app.listen(0, '127.0.0.1');
     const { port: listening } = app.getHttpServer().address() as AddressInfo;
     return {

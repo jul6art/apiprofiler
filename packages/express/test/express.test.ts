@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises';
 import type { AddressInfo } from 'node:net';
 import { fileURLToPath } from 'node:url';
 import { getRuntime } from '@apiprofiler/node';
@@ -29,6 +30,12 @@ function startWith(create: Express) {
     app.get('/error', function fail() {
       throw new Error('boom');
     });
+    app.engine('html', renderHtml);
+    app.set('views', fileURLToPath(new URL('views', import.meta.url)));
+    app.set('view engine', 'html');
+    app.get('/page', function page(_request, response) {
+      response.render('page', { title: 'Hello' });
+    });
     const server = await new Promise<import('node:http').Server>((resolve) => {
       const listening = app.listen(0, '127.0.0.1', () => resolve(listening));
     });
@@ -43,11 +50,30 @@ function startWith(create: Express) {
   };
 }
 
+/** A template engine of one line: `{{name}}` reads the data. */
+function renderHtml(
+  file: string,
+  data: object,
+  callback: (error: unknown, html?: string) => void,
+): void {
+  readFile(file, 'utf8').then(
+    (template) =>
+      callback(
+        null,
+        template.replaceAll(/\{\{(\w+)\}\}/g, (_, key: string) =>
+          String((data as Record<string, unknown>)[key]),
+        ),
+      ),
+    callback,
+  );
+}
+
 const routesFile = fileURLToPath(import.meta.url);
 
-adapterSuite({ framework: 'express', routesFile, start: startWith(express) });
+adapterSuite({ framework: 'express', routesFile, views: true, start: startWith(express) });
 adapterSuite({
   framework: 'express',
   routesFile,
+  views: true,
   start: startWith(express4 as unknown as Express),
 });
