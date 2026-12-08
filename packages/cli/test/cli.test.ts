@@ -3,6 +3,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { FileStorage } from '@apiprofiler/core';
 import { describe, expect, it } from 'vitest';
 import { nodeOptions } from '../src/dev.ts';
 
@@ -45,6 +46,34 @@ describe('apiprofiler dev', () => {
     });
     expect(result.stdout).toBe('true');
     expect(result.code).toBe(3);
+  }, 30_000);
+});
+
+describe('apiprofiler run', () => {
+  it('profiles a command as a whole, with its logs and exit code', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'apiprofiler-run-'));
+    try {
+      const script =
+        "console.log('migrating 3 tables'); console.warn('table users is large'); process.exitCode = 2";
+      const result = await run(['run', '--', process.execPath, '-e', script], {
+        env: { APIPROFILER_DIR: directory },
+      });
+      expect(result.code).toBe(2);
+      const storage = new FileStorage({ directory });
+      const [header] = await storage.list();
+      expect(header).toMatchObject({
+        type: 'command',
+        summary: { exitCode: 2, counts: { logWarnings: 1 } },
+      });
+      expect(header?.summary.name).toContain('-e');
+      const profile = await storage.read(header?.token ?? '');
+      const messages = (
+        profile?.collectors['logs'] as { entries: { message: string }[] }
+      ).entries.map((entry) => entry.message);
+      expect(messages).toEqual(['migrating 3 tables', 'table users is large']);
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
   }, 30_000);
 });
 

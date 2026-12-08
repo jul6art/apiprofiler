@@ -63,3 +63,20 @@ const signalNumbers: Partial<Record<NodeJS.Signals, number>> = {
   SIGTERM: 15,
   SIGKILL: 9,
 };
+
+/**
+ * Runs a command as one profile of type command: a script, a migration, a job started by hand.
+ * Each Node process it starts writes its own profile when it exits, with its exit code.
+ */
+export function run(
+  command: readonly string[],
+  env: NodeJS.ProcessEnv = process.env,
+): Promise<number> {
+  if (command.length === 0) {
+    process.stderr.write(
+      'Usage: apiprofiler run -- <command>\nFor example: apiprofiler run -- node scripts/migrate.js\n',
+    );
+    return Promise.resolve(2);
+  }
+  return dev(command, { ...env, APIPROFILER_RUN: command.join(' ') });
+}

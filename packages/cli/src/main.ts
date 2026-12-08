@@ -3,7 +3,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import { findProjectRoot } from '@apiprofiler/core';
-import { dev } from './dev.ts';
+import { dev, run } from './dev.ts';
 import type { Plan } from './init.ts';
 import { detectProject, diffOf, planInit, projectFiles } from './init.ts';
 
@@ -18,6 +18,7 @@ const HELP = `apiprofiler ${VERSION}: a per-request profiler for JavaScript back
 Usage:
   apiprofiler init [--yes] [--skip-install]   Set the project up: adapter, dev script, .gitignore, MCP server
   apiprofiler dev -- <command>               Run a command with the profiler preloaded
+  apiprofiler run -- <command>               Profile a command as a whole (script, migration, job)
   apiprofiler mcp [--dir <folder>]           Serve the profiles to a coding agent over stdio
   apiprofiler --version | --help
 
@@ -28,6 +29,8 @@ export async function main(argv: readonly string[]): Promise<number> {
   switch (command) {
     case 'dev':
       return dev(rest[0] === '--' ? rest.slice(1) : rest);
+    case 'run':
+      return run(rest[0] === '--' ? rest.slice(1) : rest);
     case 'mcp': {
       const directory = optionValue(rest, '--dir');
       const { serveStdio } = await import('@apiprofiler/mcp');
