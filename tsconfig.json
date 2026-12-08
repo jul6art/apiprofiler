@@ -22,6 +22,12 @@
     },
     {
       "path": "packages/express/test"
+    },
+    {
+      "path": "packages/fastify"
+    },
+    {
+      "path": "packages/fastify/test"
     }
   ]
 }

@@ -1,0 +1,64 @@
+import type { ProfilerOptions } from '@apiprofiler/node';
+import {
+  handleNodeRequest,
+  profileOfRequest,
+  recordHandlerError,
+  startAdapter,
+} from '@apiprofiler/node';
+import type { FastifyPluginAsync, FastifyReply, FastifyRequest, HTTPMethods } from 'fastify';
+import fastifyPlugin from 'fastify-plugin';
+
+export type { ProfilerOptions } from '@apiprofiler/node';
+
+// HEAD comes with GET: Fastify exposes it on its own.
+const METHODS: HTTPMethods[] = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'];
+
+const plugin: FastifyPluginAsync<ProfilerOptions> = async (fastify, options) => {
+  const runtime = startAdapter('fastify', options);
+  if (runtime === undefined) return;
+
+  // The profiler answers in `onRequest`, before Fastify reads the body: the MCP server reads it.
+  const serve = async (request: FastifyRequest, reply: FastifyReply): Promise<FastifyReply> => {
+    reply.hijack();
+    try {
+      if (!(await handleNodeRequest(runtime, request.raw, reply.raw))) {
+        reply.raw.statusCode = 404;
+        reply.raw.end();
+      }
+    } catch (error) {
+      runtime.reportError(error);
+      if (!reply.raw.headersSent) reply.raw.statusCode = 500;
+      reply.raw.end();
+    }
+    return reply;
+  };
+  const path = runtime.options.path;
+  for (const url of [path, `${path}/*`]) {
+    fastify.route({ method: METHODS, url, onRequest: serve, handler: async () => undefined });
+  }
+
+  fastify.addHook('onRequest', async (request) => {
+    const profile = profileOfRequest(request.raw);
+    const route = request.routeOptions.url;
+    if (profile === undefined || route === undefined) return;
+    const handler = request.routeOptions.handler as { name?: string } | undefined;
+    profile.setRoute(
+      route,
+      handler?.name !== undefined && handler.name !== '' ? handler.name : 'anonymous',
+      { ...(request.params as Record<string, string> | undefined) },
+    );
+  });
+
+  fastify.addHook('onError', async (request, _reply, error) => {
+    recordHandlerError(runtime, profileOfRequest(request.raw), error);
+  });
+};
+
+/** The Fastify plugin: `await app.register(profiler)`, with the profiler's options if any. */
+const profiler: FastifyPluginAsync<ProfilerOptions> = fastifyPlugin(plugin, {
+  name: '@apiprofiler/fastify',
+  fastify: '5.x',
+});
+
+export default profiler;
+export { profiler };

@@ -1,0 +1,49 @@
+{
+  "name": "@apiprofiler/fastify",
+  "version": "0.0.0",
+  "description": "Fastify adapter of apiprofiler, a per-request profiler for JavaScript backends: route, handler, errors, and the profiler UI under /_profiler. Work in progress.",
+  "keywords": [
+    "profiler",
+    "web-profiler",
+    "debug-toolbar",
+    "fastify",
+    "plugin",
+    "opentelemetry",
+    "mcp"
+  ],
+  "homepage": "https://github.com/jul6art/apiprofiler#readme",
+  "bugs": {
+    "url": "https://github.com/jul6art/apiprofiler/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/jul6art/apiprofiler.git",
+    "directory": "packages/fastify"
+  },
+  "license": "MIT",
+  "author": "Jul6art",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "dependencies": {
+    "@apiprofiler/core": "0.0.0",
+    "@apiprofiler/node": "0.0.0",
+    "fastify-plugin": "^6.0.1"
+  },
+  "peerDependencies": {
+    "fastify": "^5.0.0"
+  },
+  "engines": {
+    "node": ">=22.15.0"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}
