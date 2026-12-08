@@ -80,6 +80,21 @@ rendered from a template and an e-mail.
   gets the same bar, listing its calls to the API, with `@apiprofiler/vite`.
 - **Commands:** `npx apiprofiler run -- node scripts/migrate.js` profiles a script, a migration or a
   job as a whole, with its exit code.
+- **In tests:** `profileOf(response)` waits for the profile of a response, for assertions on its
+  queries, alerts or errors. It reads responses of fetch, supertest, Fastify's `inject()` and Hono's
+  `app.request()`, which are profiled without a server:
+
+  ```js
+  import { profileOf } from '@apiprofiler/express';
+
+  const response = await request(app).get('/api/orders');
+  const profile = await profileOf(response);
+  expect(profile.summary.counts.queries).toBeLessThanOrEqual(2);
+  expect(profile.alerts).toEqual([]);
+  ```
+
+  SQL queries and outgoing calls need the preload in the test runner too:
+  `"test": "apiprofiler dev -- vitest run"` in `package.json`.
 - **For coding agents:** an MCP server, over HTTP (`/_profiler/mcp`) and stdio (`npx apiprofiler mcp`),
   reads the same profiles — even when the application has stopped or just crashed. An agent changes
   the code, calls the API, reads the `X-Debug-Token` header, then asks for the profile

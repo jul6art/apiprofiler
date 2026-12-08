@@ -32,6 +32,7 @@ adapterSuite({
     });
     return {
       url: `http://localhost:${(server.address() as AddressInfo).port}`,
+      inject: async (path: string) => app.request(path),
       close: async () => {
         await new Promise((resolve) => server.close(resolve));
         await getRuntime()?.stop();

@@ -24,7 +24,8 @@ import { APP_INTERCEPTOR } from '@nestjs/core';
 import type { Observable } from 'rxjs';
 import { catchError, throwError } from 'rxjs';
 
-export type { ProfilerOptions } from '@apiprofiler/node';
+export type { ProfileOfOptions, ProfilerOptions, ResponseLike } from '@apiprofiler/node';
+export { profileOf } from '@apiprofiler/node';
 
 /** A request as Nest hands it over: Express's, or Fastify's with the Node request in `raw`. */
 interface PlatformRequest {

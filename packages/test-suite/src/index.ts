@@ -8,6 +8,8 @@ import type {
   ViewsCollector,
 } from '@apiprofiler/core';
 import { MemoryStorage, REDACTED } from '@apiprofiler/core';
+import type { ResponseLike } from '@apiprofiler/node';
+import { profileOf as profileOfResponse } from '@apiprofiler/node';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 /**
@@ -35,16 +37,18 @@ export interface AdapterUnderTest {
   readonly validation?: boolean;
   /** The framework renders templates, and the adapter records them. */
   readonly views?: boolean;
-  start(options: {
-    storage: MemoryStorage;
-    port: number;
-  }): Promise<{ url: string; close(): Promise<void> }>;
+  start(options: { storage: MemoryStorage; port: number }): Promise<{
+    url: string;
+    close(): Promise<void>;
+    /** Sends a GET request without a server, as the framework's tests do (Fastify's `inject()`). */
+    inject?(path: string): Promise<ResponseLike>;
+  }>;
 }
 
 export function adapterSuite(adapter: AdapterUnderTest): void {
   describe(`${adapter.framework} adapter`, () => {
     const storage = new MemoryStorage();
-    let app: { url: string; close(): Promise<void> };
+    let app: Awaited<ReturnType<AdapterUnderTest['start']>>;
 
     beforeAll(async () => {
       app = await adapter.start({ storage, port: 0 });
@@ -158,6 +162,25 @@ export function adapterSuite(adapter: AdapterUnderTest): void {
       expect(renders?.[0]).toMatchObject({ template: 'page', keys: ['title'] });
       expect(renders?.[0]?.durationMs).toBeGreaterThanOrEqual(0);
       expect(renders?.[0]?.error).toBeUndefined();
+    });
+
+    it('gives the profile of a response to profileOf, for assertions in tests', async () => {
+      const response = await fetch(`${app.url}/users/7`);
+      await response.text();
+      const profile = await profileOfResponse(response, { storage });
+      expect(profile.summary).toMatchObject({ status: 200, route: '/users/:id' });
+      expect(profile.summary.counts.exceptions).toBe(0);
+    });
+
+    it('profiles a request sent without a server, as tests do', async (context) => {
+      if (app.inject === undefined) {
+        context.skip();
+        return;
+      }
+      const profile = await profileOfResponse(await app.inject('/users/8'), { storage });
+      expect(profile.summary).toMatchObject({ method: 'GET', status: 200, route: '/users/:id' });
+      const logs = (profile.collectors['logs'] as LogsCollector).entries;
+      expect(logs.map((entry) => entry.message)).toContain('loading user 8');
     });
 
     it('serves the profiler under /_profiler, to local requests only', async () => {

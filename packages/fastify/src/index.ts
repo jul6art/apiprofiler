@@ -1,6 +1,7 @@
 import type { RouteEntry, ValidationInput } from '@apiprofiler/core';
 import type { ProfilerOptions } from '@apiprofiler/node';
 import {
+  ensureRequestProfile,
   handleNodeRequest,
   profileOfRequest,
   recordHandlerError,
@@ -9,7 +10,8 @@ import {
 import type { FastifyPluginAsync, FastifyReply, FastifyRequest, HTTPMethods } from 'fastify';
 import fastifyPlugin from 'fastify-plugin';
 
-export type { ProfilerOptions } from '@apiprofiler/node';
+export type { ProfileOfOptions, ProfilerOptions, ResponseLike } from '@apiprofiler/node';
+export { profileOf } from '@apiprofiler/node';
 
 // HEAD comes with GET: Fastify exposes it on its own.
 const METHODS: HTTPMethods[] = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'];
@@ -62,6 +64,13 @@ const plugin: FastifyPluginAsync<ProfilerOptions> = async (fastify, options) => 
   for (const url of [path, `${path}/*`]) {
     fastify.route({ method: METHODS, url, onRequest: serve, handler: async () => undefined });
   }
+
+  // A request that does not come through the server, such as inject() in a test, gets its profile
+  // here. A callback hook: the profile becomes current for the rest of the request.
+  fastify.addHook('onRequest', (request, reply, done) => {
+    ensureRequestProfile(runtime, request.raw, reply.raw);
+    done();
+  });
 
   fastify.addHook('onRequest', async (request) => {
     const profile = profileOfRequest(request.raw);

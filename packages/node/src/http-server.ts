@@ -41,6 +41,25 @@ export function watchHttpServer(runtime: Runtime): () => void {
   return () => unsubscribe('http.server.request.start', onStart);
 }
 
+/**
+ * Opens the profile of a request that did not come through a `node:http` server, such as one sent
+ * with Fastify's `inject()` in a test: the adapter calls it, and it does nothing to a request that
+ * has its profile already.
+ */
+export function ensureRequestProfile(
+  runtime: Runtime,
+  request: IncomingMessage,
+  response: ServerResponse,
+): void {
+  if (profileOfRequest(request) !== undefined) return;
+  try {
+    if (isIgnored(request, runtime.options.ignore)) return;
+    openRequestProfile(runtime, request, response);
+  } catch (error) {
+    runtime.reportError(error);
+  }
+}
+
 function openRequestProfile(
   runtime: Runtime,
   request: IncomingMessage,

@@ -2,7 +2,9 @@ export { frameworkVersion, recordHandlerError, startAdapter } from './adapter.ts
 export { currentToken, dump, measure, record } from './api.ts';
 export { CONFIG_FILES, defineConfig, readConfigFile } from './config-file.ts';
 export { describeError } from './exceptions.ts';
-export { profileOfRequest } from './http-server.ts';
+export type { FetchProfile } from './fetch-request.ts';
+export { openFetchProfile } from './fetch-request.ts';
+export { ensureRequestProfile, profileOfRequest } from './http-server.ts';
 export type { IgnoreRule, ProfilerOptions, ResolvedOptions } from './options.ts';
 export { DEFAULT_PATH, DEFAULT_PORT, resolveEnabled, resolveOptions } from './options.ts';
 export { expressRoutes } from './routes.ts';
@@ -18,4 +20,6 @@ export {
   toFetchRequest,
   writeFetchResponse,
 } from './server.ts';
+export type { ProfileOfOptions, ResponseLike } from './testing.ts';
+export { profileOf } from './testing.ts';
 export { watchExpressViews } from './views.ts';

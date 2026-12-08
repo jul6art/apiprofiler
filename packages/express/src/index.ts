@@ -10,7 +10,8 @@ import {
   watchExpressViews,
 } from '@apiprofiler/node';
 
-export type { ProfilerOptions } from '@apiprofiler/node';
+export type { ProfileOfOptions, ProfilerOptions, ResponseLike } from '@apiprofiler/node';
+export { profileOf } from '@apiprofiler/node';
 
 /** The parts of an Express request the adapter reads; Express 4 and 5 both have them. */
 interface ExpressRequest extends IncomingMessage {

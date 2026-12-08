@@ -41,6 +41,7 @@ adapterSuite({
     const address = await app.listen({ port: 0, host: '127.0.0.1' });
     return {
       url: address.replace('127.0.0.1', 'localhost'),
+      inject: (url: string) => app.inject({ method: 'GET', url }),
       close: async () => {
         await app.close();
         await getRuntime()?.stop();
