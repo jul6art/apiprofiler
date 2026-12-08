@@ -1,6 +1,9 @@
 import { randomBytes } from 'node:crypto';
+import type { SourceMap, SourceMapping } from 'node:module';
+import { findSourceMap } from 'node:module';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import type { CodeLocation } from '@apiprofiler/core';
-import { parseStack } from '@apiprofiler/core';
+import { isApplicationFile } from '@apiprofiler/core';
 import { trace } from '@opentelemetry/api';
 import type { Runtime } from './runtime.ts';
 import { getRuntime } from './runtime.ts';
@@ -95,28 +98,90 @@ export function currentToken(): string | undefined {
   return getRuntime()?.currentProfile()?.token;
 }
 
-/** The first frame of the application's code above `below`. */
+/**
+ * The first frame of the application's code above `below`. It runs for every query, so it
+ * reads V8's structured call sites instead of formatting and parsing a stack trace, and keeps
+ * what it learns about each file.
+ */
 export function callSite(
   runtime: Runtime,
   below: (...args: never[]) => unknown,
 ): CodeLocation | undefined {
-  const holder: { stack?: string } = {};
+  // The application is a few frames away in most cases; an ORM may hide it deeper.
+  for (const depth of [12, 64]) {
+    const sites = callSites(depth, below);
+    for (const site of sites) {
+      const name = site.getFileName();
+      if (name === undefined || name === null) continue;
+      const file = applicationFile(runtime, name);
+      if (file === undefined) continue;
+      return mapped(
+        file,
+        site.getLineNumber() ?? 0,
+        site.getColumnNumber() ?? 0,
+        site.getFunctionName() ?? undefined,
+      );
+    }
+    if (sites.length < depth) break;
+  }
+  return undefined;
+}
+
+function callSites(depth: number, below: (...args: never[]) => unknown): NodeJS.CallSite[] {
+  const prepare = Error.prepareStackTrace;
   const limit = Error.stackTraceLimit;
-  Error.stackTraceLimit = 30;
+  const holder: { stack?: unknown } = {};
   try {
+    Error.stackTraceLimit = depth;
+    Error.prepareStackTrace = (_error, sites) => sites;
     Error.captureStackTrace(holder, below);
+    return Array.isArray(holder.stack) ? (holder.stack as NodeJS.CallSite[]) : [];
   } finally {
+    Error.prepareStackTrace = prepare;
     Error.stackTraceLimit = limit;
   }
-  const frame = parseStack(holder.stack, (file) => runtime.isProfilerFile(file)).find(
-    (candidate) => candidate.app,
-  );
-  if (frame === undefined) return undefined;
+}
+
+/** File names seen on stacks: the path of an application file, or null for any other. */
+const files = new Map<string, string | null>();
+
+function applicationFile(runtime: Runtime, name: string): string | undefined {
+  let file = files.get(name);
+  if (file === undefined) {
+    const path = name.startsWith('file://') ? fileURLToPath(name) : name;
+    file = isApplicationFile(path) && !runtime.isProfilerFile(path) ? path : null;
+    if (files.size > 5000) files.clear();
+    files.set(name, file);
+  }
+  return file ?? undefined;
+}
+
+const sourceMaps = new Map<string, SourceMap | null>();
+
+/** The position in the original source when the file has a source map (TypeScript, bundles). */
+function mapped(file: string, line: number, column: number, fn: string | undefined): CodeLocation {
+  const plain: CodeLocation = { file, line, column, ...(fn === undefined ? {} : { function: fn }) };
+  if (!process.sourceMapsEnabled) return plain;
+  let map = sourceMaps.get(file);
+  if (map === undefined) {
+    try {
+      map = findSourceMap(file) ?? findSourceMap(pathToFileURL(file).href) ?? null;
+    } catch {
+      map = null;
+    }
+    sourceMaps.set(file, map);
+  }
+  if (map === null) return plain;
+  const entry = map.findEntry(line - 1, column - 1) as Partial<SourceMapping>;
+  if (entry.originalSource === undefined || entry.originalLine === undefined) return plain;
+  const source = entry.originalSource.startsWith('file://')
+    ? fileURLToPath(entry.originalSource)
+    : entry.originalSource;
   return {
-    file: frame.file,
-    line: frame.line,
-    ...(frame.column === undefined ? {} : { column: frame.column }),
-    ...(frame.function === undefined ? {} : { function: frame.function }),
+    file: source,
+    line: entry.originalLine + 1,
+    column: (entry.originalColumn ?? 0) + 1,
+    ...(fn === undefined ? {} : { function: fn }),
   };
 }
 
