@@ -39,6 +39,8 @@
     "@types/express": "5.0.6",
     "@types/node": "22.20.7",
     "@types/pg": "8.23.1",
+    "bullmq": "6.7.13",
+    "bullmq-otel": "2.0.1",
     "bunyan": "1.8.15",
     "cache-manager": "^7.2.9",
     "eta": "^4.6.1",

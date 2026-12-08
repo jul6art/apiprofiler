@@ -6,6 +6,7 @@ import type { ReadableSpan, Span, SpanProcessor } from '@opentelemetry/sdk-trace
 import { callSite } from '../api.ts';
 import { describeError } from '../exceptions.ts';
 import type { Runtime } from '../runtime.ts';
+import { BULLMQ_SCOPE } from './bullmq.ts';
 import {
   CACHE_HIT_ATTRIBUTE,
   categoryOf,
@@ -28,6 +29,8 @@ import {
 const HTTP_SCOPE = '@opentelemetry/instrumentation-http';
 const GRAPHQL_SCOPE = '@opentelemetry/instrumentation-graphql';
 const SWEEP_THRESHOLD = 10_000;
+/** Messages sent whose profile a job may still link to. */
+const MAX_PRODUCERS = 1000;
 
 interface Entry {
   /** `null`: the span belongs to a request the profiler ignores. */
@@ -46,6 +49,10 @@ interface Entry {
    * adapter). The same query is seen twice: the panel keeps the driver's, with its parameters.
    */
   wrapsQuery?: boolean;
+  /** A span of a message broker's client: `consumer` processes a message, `internal` is its own work. */
+  readonly broker?: 'consumer' | 'internal';
+  /** A cache command the broker sends for itself (BullMQ's Redis scripts): not the application's. */
+  readonly brokerTraffic?: true;
   open: boolean;
 }
 
@@ -58,6 +65,8 @@ export class ProfileSpanProcessor implements SpanProcessor {
   readonly #runtime: Runtime;
   readonly #spans = new Map<string, Entry>();
   readonly #rooted = new WeakSet<ActiveProfile>();
+  /** The profile of each message sent lately, by its span: the parent of a job's profile. */
+  readonly #producers = new Map<string, string>();
 
   constructor(runtime: Runtime) {
     this.#runtime = runtime;
@@ -104,6 +113,17 @@ export class ProfileSpanProcessor implements SpanProcessor {
           origin ??= outer.origin;
         }
       }
+      const broker = brokerOf(span);
+      const brokerTraffic =
+        profile.profile !== null && categoryOf(span) === 'cache' && this.#withinBroker(parentId);
+      if (span.kind === SpanKind.PRODUCER && profile.profile !== null) {
+        // The profile of a job links to the request that queued it, closed by then.
+        this.#producers.set(spanId, profile.profile.token);
+        if (this.#producers.size > MAX_PRODUCERS) {
+          const [oldest] = this.#producers.keys();
+          if (oldest !== undefined) this.#producers.delete(oldest);
+        }
+      }
       const entry: Entry = {
         profile: profile.profile,
         name: span.name,
@@ -112,6 +132,8 @@ export class ProfileSpanProcessor implements SpanProcessor {
         ...(profile.owns ? { owns: true } : {}),
         ...(parentId === undefined ? {} : { parentId }),
         ...(query ? { query: true } : {}),
+        ...(broker === undefined ? {} : { broker }),
+        ...(brokerTraffic ? { brokerTraffic: true } : {}),
         ...originEntry(origin),
       };
       this.#spans.set(spanId, entry);
@@ -181,7 +203,10 @@ export class ProfileSpanProcessor implements SpanProcessor {
         type: span.kind === SpanKind.CONSUMER ? 'job' : 'request',
         name: span.name,
         traceId,
-        parentToken: parentEntry?.profile?.token ?? null,
+        parentToken:
+          parentEntry?.profile?.token ??
+          (parentId === undefined ? undefined : this.#producers.get(parentId)) ??
+          null,
       });
       this.#rooted.add(profile);
       return { profile, owns: true };
@@ -258,7 +283,11 @@ export class ProfileSpanProcessor implements SpanProcessor {
           : {}),
         ...(linkedLink === undefined ? {} : { profileLink: linkedLink }),
       });
-    } else if (category === 'cache' && attributes[RESENT_ATTRIBUTE] !== true) {
+    } else if (
+      category === 'cache' &&
+      attributes[RESENT_ATTRIBUTE] !== true &&
+      entry.brokerTraffic !== true
+    ) {
       const hit = attributes[CACHE_HIT_ATTRIBUTE];
       const statement = text(attributes, 'db.query.text', 'db.statement');
       profile.addCacheCall({
@@ -354,6 +383,21 @@ export class ProfileSpanProcessor implements SpanProcessor {
   }
 
   /** The nearest query span above a span of this process, if any. */
+  /**
+   * The span runs inside a broker's own work (BullMQ adding a job, completing one), not inside
+   * the code that processes a message: the nearest broker span above it is not a consumer's.
+   */
+  #withinBroker(parentId: string | undefined): boolean {
+    let id = parentId;
+    for (let depth = 0; id !== undefined && depth < 32; depth++) {
+      const entry = this.#spans.get(id);
+      if (entry === undefined) return false;
+      if (entry.broker !== undefined) return entry.broker === 'internal';
+      id = entry.parentId;
+    }
+    return false;
+  }
+
   #outerQuery(parentId: string | undefined): Entry | undefined {
     let id = parentId;
     for (let depth = 0; id !== undefined && depth < 32; depth++) {
@@ -377,6 +421,15 @@ export class ProfileSpanProcessor implements SpanProcessor {
         this.#spans.delete(spanId);
     }
   }
+}
+
+/** A span of a message broker's client: a consumer's, or the broker's own work (BullMQ's). */
+function brokerOf(span: Span): Entry['broker'] {
+  if (span.kind === SpanKind.CONSUMER && text(span.attributes, 'messaging.system') !== undefined)
+    return 'consumer';
+  if (scopeName(span) === BULLMQ_SCOPE)
+    return span.kind === SpanKind.CONSUMER ? 'consumer' : 'internal';
+  return undefined;
 }
 
 function originEntry(origin: CodeLocation | undefined): { origin?: CodeLocation } {

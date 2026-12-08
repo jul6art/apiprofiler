@@ -76,7 +76,8 @@ rendered from a template and an e-mail.
     their roles, the passport strategies tried and the decision of each NestJS guard),
     configuration;
   - when the request has some: cache calls with their hits and misses (ioredis, node-redis,
-    memcached, cache-manager, which NestJS's cache module uses), messages sent (amqplib, kafkajs),
+    memcached, cache-manager, which NestJS's cache module uses), messages sent (amqplib, kafkajs,
+    BullMQ jobs),
     e-mails (nodemailer, with a preview of the HTML in a sandbox that runs no script and fetches
     nothing), inputs the framework refused (Fastify's schemas, NestJS pipes, Hono's validators),
     templates rendered (Express's `res.render`, NestJS's `@Render()`, `reply.view()` of
@@ -92,8 +93,10 @@ rendered from a template and an e-mail.
   and the fetch and XHR calls they make, each linked to its own profile; a page reached through a
   redirect links to the redirect's profile. A frontend served by Vite gets the same bar, listing its
   calls to the API, with `@apiprofiler/vite`.
-- **Commands:** `npx apiprofiler run -- node scripts/migrate.js` profiles a script, a migration or a
-  job as a whole, with its exit code.
+- **Commands and jobs:** `npx apiprofiler run -- node scripts/migrate.js` profiles a script, a
+  migration or a job as a whole, with its exit code. A job a BullMQ worker processes gets a profile
+  of its own, linked to the request that queued it; RabbitMQ and Kafka consumers get a job profile
+  per message too.
 - **In tests:** `profileOf(response)` waits for the profile of a response, for assertions on its
   queries, alerts or errors. It reads responses of fetch, supertest, Fastify's `inject()` and Hono's
   `app.request()`, which are profiled without a server:
@@ -141,9 +144,8 @@ rendered from a template and an e-mail.
 
 Next: the spec's v2 (translations, serializer, migrations, Socket.IO, LLM calls, custom collectors).
 
-Not covered yet: BullMQ (its telemetry is opt-in), Mongoose's own spans (its queries are seen
-through the MongoDB driver), Bun and Deno. Oracle is instrumented, without an Oracle database in the
-test suite.
+Not covered yet: Mongoose's own spans (its queries are seen through the MongoDB driver), Bun and
+Deno. Oracle is instrumented, without an Oracle database in the test suite.
 
 Options are optional: an `apiprofiler.config.ts` at the root of the project (or `.mjs`, `.json`…),
 or the adapter's call, sets the path, the ignored requests, body capture, redaction, the editor of

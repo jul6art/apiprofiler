@@ -31,6 +31,7 @@ import type { CollectorName } from '../options.ts';
 import { isIgnored } from '../options.ts';
 import type { Runtime } from '../runtime.ts';
 import { useProcessor, warnOnForeignProvider } from './attach.ts';
+import { BullmqInstrumentation } from './bullmq.ts';
 import { CacheManagerInstrumentation } from './cache-manager.ts';
 import { ProfileLogProcessor } from './logs.ts';
 import { NodemailerInstrumentation } from './nodemailer.ts';
@@ -134,6 +135,7 @@ function instrumentations(runtime: Runtime): Instrumentation[] {
     ]),
     new AmqplibInstrumentation(),
     new KafkaJsInstrumentation(),
+    new BullmqInstrumentation(),
     ...unless('mails', () => [new NodemailerInstrumentation(runtime)]),
     // The authentication strategies of the security panel.
     ...unless('security', () => [new PassportInstrumentation()]),
