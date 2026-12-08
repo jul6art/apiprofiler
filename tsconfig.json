@@ -13,6 +13,15 @@
     },
     {
       "path": "packages/node/test"
+    },
+    {
+      "path": "packages/test-suite"
+    },
+    {
+      "path": "packages/express"
+    },
+    {
+      "path": "packages/express/test"
     }
   ]
 }

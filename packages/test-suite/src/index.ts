@@ -1,0 +1,132 @@
+import type {
+  ExceptionCollector,
+  LogsCollector,
+  Profile,
+  RequestCollector,
+} from '@apiprofiler/core';
+import { MemoryStorage, REDACTED } from '@apiprofiler/core';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+
+/**
+ * An application under test, built by each adapter's test with the same routes:
+ *
+ * - `GET /users/:id`, handler `getUser`: logs `loading user <id>`, answers `{ "id": <id> }`;
+ * - `POST /users`, handler `createUser`: answers the JSON body it received;
+ * - `GET /error`, handler `fail`: throws `new Error('boom')`, the framework answers 500.
+ *
+ * The adapter is given `options`, which carry a memory storage.
+ */
+export interface AdapterUnderTest {
+  readonly framework: string;
+  /** File of the routes: the frames of errors thrown there are the application's. */
+  readonly routesFile: string;
+  start(options: {
+    storage: MemoryStorage;
+    port: number;
+  }): Promise<{ url: string; close(): Promise<void> }>;
+}
+
+export function adapterSuite(adapter: AdapterUnderTest): void {
+  describe(`${adapter.framework} adapter`, () => {
+    const storage = new MemoryStorage();
+    let app: { url: string; close(): Promise<void> };
+
+    beforeAll(async () => {
+      app = await adapter.start({ storage, port: 0 });
+    });
+    afterAll(async () => {
+      await app.close();
+    });
+
+    const profileOf = async (response: Response): Promise<Profile> => {
+      const token = response.headers.get('x-debug-token');
+      expect(token).toMatch(/^[0-9a-z]{14}$/);
+      for (let attempt = 0; attempt < 100; attempt++) {
+        const profile = await storage.read(token as string);
+        if (profile !== undefined) return profile;
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+      throw new Error(`Profile ${token} was never written`);
+    };
+
+    it('records the route, the handler and the parameters', async () => {
+      const response = await fetch(`${app.url}/users/42?page=1`);
+      expect(await response.json()).toEqual({ id: '42' });
+      expect(response.headers.get('x-debug-token-link')).toMatch(
+        new RegExp(`^http://localhost:\\d+/_profiler/${response.headers.get('x-debug-token')}$`),
+      );
+      const profile = await profileOf(response);
+      expect(profile.summary).toMatchObject({
+        method: 'GET',
+        url: '/users/42?page=1',
+        status: 200,
+        route: '/users/:id',
+      });
+      expect(profile.summary.handler).toMatch(/getUser$/);
+      const request = profile.collectors['request'] as RequestCollector;
+      expect(request.params).toEqual({ id: '42' });
+      expect(profile.app.framework?.name).toBe(adapter.framework);
+      const logs = profile.collectors['logs'] as LogsCollector;
+      expect(logs.entries.map((entry) => entry.message)).toEqual(['loading user 42']);
+    });
+
+    it('captures the request and response bodies, redacted', async () => {
+      const response = await fetch(`${app.url}/users`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ name: 'Ada', password: 'p' }),
+      });
+      expect(await response.json()).toEqual({ name: 'Ada', password: 'p' });
+      const profile = await profileOf(response);
+      const request = profile.collectors['request'] as RequestCollector;
+      expect(profile.summary.route).toBe('/users');
+      expect(request.body?.value).toEqual({ name: 'Ada', password: REDACTED });
+      expect(request.response?.body?.value).toEqual({ name: 'Ada', password: REDACTED });
+    });
+
+    it('records the error a handler throws', async () => {
+      const response = await fetch(`${app.url}/error`);
+      expect(response.status).toBe(500);
+      await response.text();
+      const profile = await profileOf(response);
+      expect(profile.summary).toMatchObject({ status: 500, route: '/error' });
+      const errors = (profile.collectors['exception'] as ExceptionCollector).errors;
+      expect(errors).toHaveLength(1);
+      expect(errors[0]).toMatchObject({ name: 'Error', message: 'boom', source: 'handler' });
+      expect(errors[0]?.frames.find((frame) => frame.app)?.file).toBe(adapter.routesFile);
+    });
+
+    it('serves the profiler under /_profiler, to local requests only', async () => {
+      const response = await fetch(`${app.url}/_profiler/api/nothing-here`);
+      expect(response.headers.get('x-debug-token')).toBeNull();
+      expect(response.headers.get('content-type')).toMatch(/^application\/json/);
+      expect(response.status).toBe(404);
+      expect(await response.json()).toEqual({ error: 'Not found' });
+
+      const port = new URL(app.url).port;
+      const forbidden = await new Promise<number>((resolve, reject) => {
+        import('node:http').then(({ request }) => {
+          const outgoing = request(
+            { host: '127.0.0.1', port, path: '/_profiler', headers: { host: 'evil.test' } },
+            (incoming) => {
+              incoming.resume();
+              resolve(incoming.statusCode ?? 0);
+            },
+          );
+          outgoing.on('error', reject);
+          outgoing.end();
+        }, reject);
+      });
+      expect(forbidden).toBe(403);
+    });
+
+    it('lets the application answer everything else', async () => {
+      const response = await fetch(`${app.url}/nowhere`);
+      expect(response.status).toBe(404);
+      await response.text();
+      const profile = await profileOf(response);
+      expect(profile.summary.status).toBe(404);
+      expect(profile.summary.route).toBeUndefined();
+    });
+  });
+}

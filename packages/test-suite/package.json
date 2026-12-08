@@ -1,0 +1,17 @@
+{
+  "name": "@apiprofiler/test-suite",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The test suite every framework adapter of apiprofiler passes.",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "dependencies": {
+    "@apiprofiler/core": "0.0.0"
+  }
+}
