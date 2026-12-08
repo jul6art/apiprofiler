@@ -69,3 +69,14 @@ describe('redactQueryParams', () => {
     expect(redactQueryParams('SELECT $1::int', [1], sensitive, 'X')).toEqual([1]);
   });
 });
+
+describe('sensitiveParamPositions', () => {
+  it('gives the positions of the sensitive parameters of a statement', async () => {
+    const { sensitiveParamPositions } = await import('../src/index.ts');
+    const sensitive = (key: string) => /password|token/i.test(key);
+    expect(
+      sensitiveParamPositions('UPDATE users SET token = ?, name = ? WHERE password = ?', sensitive),
+    ).toEqual([0, 2]);
+    expect(sensitiveParamPositions('SELECT 1', sensitive)).toEqual([]);
+  });
+});

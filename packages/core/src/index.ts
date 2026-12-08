@@ -84,7 +84,7 @@ export {
 } from './redact.ts';
 export type { SerializedNode, SerializedValue, SerializeOptions } from './serialize.ts';
 export { serialize } from './serialize.ts';
-export { normalizeQuery, redactQueryParams } from './sql.ts';
+export { normalizeQuery, redactQueryParams, sensitiveParamPositions } from './sql.ts';
 export { isApplicationFile, parseStack } from './stack.ts';
 export type { ProfileQuery, ProfileStorage, Retention } from './storage.ts';
 export {

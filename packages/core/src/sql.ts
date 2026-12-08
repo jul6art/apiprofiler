@@ -26,6 +26,17 @@ export function redactQueryParams(
   replacement: unknown,
 ): unknown[] {
   const output = [...params];
+  for (const index of sensitiveParamPositions(statement, isSensitiveKey)) {
+    if (index >= 0 && index < output.length) output[index] = replacement;
+  }
+  return output;
+}
+
+/** The positions, from 0, of the parameters a statement binds to sensitive columns. */
+export function sensitiveParamPositions(
+  statement: string,
+  isSensitiveKey: (key: string) => boolean,
+): number[] {
   const positions = new Set<number>();
   let questionMarks = 0;
   const placeholderIndex = (placeholder: string): number => {
@@ -57,11 +68,7 @@ export function redactQueryParams(
         positions.add(index);
     });
   }
-
-  for (const index of positions) {
-    if (index >= 0 && index < output.length) output[index] = replacement;
-  }
-  return output;
+  return [...positions];
 }
 
 function unquote(identifier: string): string {

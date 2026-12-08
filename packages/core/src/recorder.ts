@@ -35,7 +35,7 @@ import type { RedactOptions, Redactor } from './redact.ts';
 import { createRedactor, REDACTED } from './redact.ts';
 import type { SerializedValue } from './serialize.ts';
 import { serialize } from './serialize.ts';
-import { normalizeQuery, redactQueryParams } from './sql.ts';
+import { normalizeQuery, sensitiveParamPositions } from './sql.ts';
 import type { ProfileStorage } from './storage.ts';
 import { categoryTimes } from './timeline.ts';
 import type { TokenGenerator } from './token.ts';
@@ -193,6 +193,10 @@ export class Recorder {
   readonly #queue: MutableProfile[] = [];
   #writing: Promise<void> | undefined;
   #built = 0;
+  readonly #statements = new Map<
+    string,
+    { readonly normalized: string; readonly sensitive: readonly number[] }
+  >();
 
   constructor(options: RecorderOptions) {
     this.#options = options;
@@ -270,6 +274,26 @@ export class Recorder {
   appInfo(framework: { name: string; version: string } | undefined): AppInfo {
     const app = this.#options.app;
     return framework === undefined || app.framework !== undefined ? app : { ...app, framework };
+  }
+
+  /**
+   * The normalized form of a statement and the positions of its sensitive parameters, kept
+   * per statement: the same queries come back on every request. @internal
+   */
+  statementShape(statement: string): {
+    readonly normalized: string;
+    readonly sensitive: readonly number[];
+  } {
+    let shape = this.#statements.get(statement);
+    if (shape === undefined) {
+      shape = {
+        normalized: normalizeQuery(statement),
+        sensitive: sensitiveParamPositions(statement, this.redactor.isSensitiveKey),
+      };
+      if (this.#statements.size >= 2000) this.#statements.clear();
+      this.#statements.set(statement, shape);
+    }
+    return shape;
   }
 
   /** Counts the profiles built by this recorder, this one included. @internal */
@@ -446,17 +470,18 @@ export class ActiveProfile {
     this.#record(() => {
       if (!this.#hasRoom('db', this.#queries.length, this.#recorder.limits.queries)) return;
       const redactor = this.#recorder.redactor;
+      const shape = this.#recorder.statementShape(input.statement);
       const params =
         input.params === undefined
           ? undefined
-          : redactQueryParams(input.statement, input.params, redactor.isSensitiveKey, REDACTED).map(
-              (value) => toJsonValue(value, redactor),
+          : input.params.map((value, index) =>
+              shape.sensitive.includes(index) ? REDACTED : toJsonValue(value, redactor),
             );
       this.#queries.push({
         id: this.#queries.length + 1,
         system: input.system,
         statement: input.statement,
-        normalized: normalizeQuery(input.statement),
+        normalized: shape.normalized,
         ...(params === undefined ? {} : { params }),
         ...(input.operation === undefined ? {} : { operation: input.operation }),
         ...(input.database === undefined ? {} : { database: input.database }),
