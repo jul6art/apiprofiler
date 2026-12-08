@@ -1,0 +1,20 @@
+# apiprofiler
+
+A per-request profiler for JavaScript backends — in the spirit of the Symfony WebProfiler.
+
+Every request, command or job produces one profile, identified by a token: request and response,
+timeline, SQL, outgoing HTTP, logs, exceptions, configuration. Developers read it in a toolbar and a
+web UI; coding agents read the same profiles through an MCP server.
+
+- **Frameworks:** Express, Fastify, NestJS and Hono, plus a generic mode for any `node:http` server.
+- **Collection:** automatic, through OpenTelemetry instrumentations and Node diagnostics channels.
+- **Install:** one dev dependency and one command, `npx apiprofiler init`.
+
+## Status
+
+Work in progress: there is nothing to install yet. The `apiprofiler` package and the
+`@apiprofiler` npm scope are reserved for this project.
+
+## License
+
+MIT — see [LICENSE](LICENSE).
