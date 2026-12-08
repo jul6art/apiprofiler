@@ -1,0 +1,292 @@
+import { describe, expect, it } from 'vitest';
+import type { DbCollector, LogsCollector, RequestCollector } from '../src/index.ts';
+import { isProfileToken, REDACTED } from '../src/index.ts';
+import { APP, createTestRecorder } from './helpers.ts';
+
+describe('Recorder', () => {
+  it('writes a request profile with its summary, after the current tick', async () => {
+    const { recorder, storage, clock } = createTestRecorder();
+    const profile = recorder.open({ type: 'request' });
+    expect(isProfileToken(profile.token)).toBe(true);
+
+    profile.setRequest({
+      method: 'GET',
+      url: '/api/orders?page=2&token=secret',
+      headers: { host: 'localhost', authorization: 'Bearer x', cookie: 'sid=1; theme=dark' },
+      ip: '127.0.0.1',
+    });
+    profile.setRoute('/api/orders', 'OrdersController.list', { id: '1' });
+    clock.now += 184;
+    profile.setResponse({ status: 200, headers: { 'content-type': 'application/json' } });
+    profile.end();
+
+    expect(await storage.list()).toEqual([]);
+    await recorder.flush();
+
+    const stored = await storage.read(profile.token);
+    expect(stored).toMatchObject({
+      token: profile.token,
+      schemaVersion: 1,
+      type: 'request',
+      traceId: null,
+      parentToken: null,
+      startedAt: '2026-12-08T10:00:01.000Z',
+      durationMs: 184,
+      app: APP,
+      summary: {
+        method: 'GET',
+        url: `/api/orders?page=2&token=${REDACTED}`,
+        status: 200,
+        route: '/api/orders',
+        handler: 'OrdersController.list',
+        ip: '127.0.0.1',
+        alerts: [],
+      },
+    });
+    const request = stored?.collectors['request'] as RequestCollector;
+    expect(request.path).toBe('/api/orders');
+    expect(request.query).toEqual({ page: '2', token: REDACTED });
+    expect(request.headers['authorization']).toBe(REDACTED);
+    expect(request.cookies).toEqual(['sid', 'theme']);
+    expect(request.params).toEqual({ id: '1' });
+    expect(request.response?.status).toBe(200);
+  });
+
+  it('counts queries, calls, logs and raises the alerts on close', async () => {
+    const { recorder, storage, clock } = createTestRecorder();
+    const profile = recorder.open({ type: 'request' });
+    for (let id = 1; id <= 5; id++) {
+      profile.addQuery({
+        system: 'postgresql',
+        statement: `SELECT * FROM items WHERE order_id = ${id}`,
+        startTime: clock.now,
+        durationMs: 2,
+      });
+    }
+    profile.addQuery({
+      system: 'postgresql',
+      statement: 'UPDATE users SET password = $1 WHERE id = $2',
+      params: ['p', 7],
+      startTime: clock.now,
+      durationMs: 150,
+    });
+    profile.addHttpCall({
+      method: 'GET',
+      url: 'https://api.test/x?apikey=k',
+      status: 200,
+      startTime: clock.now,
+      durationMs: 30,
+    });
+    profile.addLog({ level: 'error', message: 'boom', source: 'console' });
+    profile.addLog({
+      level: 'warn',
+      message: 'careful',
+      source: 'console',
+      context: [{ password: 'p' }],
+    });
+    clock.now += 200;
+    profile.end();
+    await recorder.flush();
+
+    const stored = await storage.read(profile.token);
+    expect(stored?.summary.counts).toEqual({
+      queries: 6,
+      queryTimeMs: 160,
+      httpCalls: 1,
+      httpCallTimeMs: 30,
+      logErrors: 1,
+      logWarnings: 1,
+      exceptions: 0,
+      dumps: 0,
+    });
+    expect(stored?.summary.alerts).toEqual(['n+1', 'slow-query', 'error-log']);
+    const db = stored?.collectors['db'] as DbCollector;
+    expect(db.queries[5]?.params).toEqual([REDACTED, 7]);
+    expect(db.queries[0]?.normalized).toBe('SELECT * FROM items WHERE order_id = ?');
+    const logs = stored?.collectors['logs'] as LogsCollector;
+    expect(logs.entries[1]?.context).toEqual([
+      { t: 'object', props: { password: { t: 'redacted' } } },
+    ]);
+    expect(
+      (stored?.collectors['httpClient'] as { calls: { url: string }[] } | undefined)?.calls[0]?.url,
+    ).toBe(`https://api.test/x?apikey=${REDACTED}`);
+  });
+
+  it('waits for open spans, but not beyond the settle timeout', async () => {
+    const { recorder, storage } = createTestRecorder({ settleTimeoutMs: 20 });
+    const waiting = recorder.open({ type: 'request' });
+    waiting.spanStarted();
+    waiting.end();
+    expect(waiting.state).toBe('ending');
+    waiting.addLog({ level: 'info', message: 'late but in time', source: 'console' });
+    waiting.spanEnded();
+    expect(waiting.state).toBe('closed');
+
+    const stuck = recorder.open({ type: 'request' });
+    stuck.spanStarted();
+    stuck.end();
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    expect(stuck.state).toBe('closed');
+    await recorder.flush();
+    expect((await storage.list()).map((header) => header.token)).toEqual([
+      stuck.token,
+      waiting.token,
+    ]);
+    expect(recorder.active.size).toBe(0);
+  });
+
+  it('ignores data recorded after the profile is closed', async () => {
+    const { recorder, storage } = createTestRecorder();
+    const profile = recorder.open({ type: 'job', name: 'send-mail' });
+    profile.end();
+    profile.addLog({ level: 'error', message: 'too late', source: 'console' });
+    await recorder.flush();
+    const stored = await storage.read(profile.token);
+    expect(stored?.summary).toMatchObject({ name: 'send-mail', counts: { logErrors: 0 } });
+  });
+
+  it('drops what is beyond the limits and says so', async () => {
+    const { recorder, storage } = createTestRecorder({ limits: { logs: 2 } });
+    const profile = recorder.open({ type: 'request' });
+    for (let index = 0; index < 5; index++)
+      profile.addLog({ level: 'info', message: `${index}`, source: 'console' });
+    profile.end();
+    await recorder.flush();
+    const stored = await storage.read(profile.token);
+    expect((stored?.collectors['logs'] as LogsCollector | undefined)?.dropped).toBe(3);
+    expect(stored?.summary.incomplete).toBe(true);
+    expect(stored?.alerts.find((alert) => alert.code === 'incomplete')?.message).toBe(
+      'Entries were left out of this profile: 3 in logs.',
+    );
+  });
+
+  it('keeps the header and drops the data when too many profiles wait', async () => {
+    const { recorder, storage } = createTestRecorder({ maxPendingWrites: 1 });
+    const first = recorder.open({ type: 'request' });
+    const second = recorder.open({ type: 'request' });
+    second.addLog({ level: 'info', message: 'heavy', source: 'console' });
+    first.end();
+    second.end();
+    await recorder.flush();
+    const stored = await storage.read(second.token);
+    expect(stored?.summary.incomplete).toBe(true);
+    expect(stored?.collectors).toEqual({});
+    expect(stored?.alerts[0]?.code).toBe('incomplete');
+    expect((await storage.read(first.token))?.summary.incomplete).toBeUndefined();
+  });
+
+  it('records an error object once per profile', async () => {
+    const { recorder, storage } = createTestRecorder();
+    const profile = recorder.open({ type: 'request' });
+    const error = new Error('once');
+    const record = {
+      name: 'Error',
+      message: 'once',
+      stack: '',
+      frames: [],
+      source: 'handler' as const,
+    };
+    profile.addException(record, error);
+    profile.addException(record, error);
+    profile.end();
+    await recorder.flush();
+    expect((await storage.read(profile.token))?.summary.counts.exceptions).toBe(1);
+  });
+
+  it('finishes and writes every profile synchronously when the process dies', async () => {
+    const { recorder, storage } = createTestRecorder();
+    const open = recorder.open({ type: 'request' });
+    const ended = recorder.open({ type: 'request' });
+    ended.end();
+    recorder.finishAllSync();
+    expect(open.state).toBe('closed');
+    expect((await storage.list()).length).toBe(2);
+  });
+
+  it('reports the errors of the storage instead of throwing', async () => {
+    const { recorder, errors } = createTestRecorder({
+      storage: {
+        write: async () => {
+          throw new Error('disk full');
+        },
+        read: async () => undefined,
+        readHeader: async () => undefined,
+        list: async () => [],
+        prune: async () => 0,
+        clear: async () => {},
+      },
+    });
+    recorder.open({ type: 'request' }).end();
+    await recorder.flush();
+    expect(errors).toHaveLength(1);
+  });
+
+  it('stores spans relative to the profile start, with their attributes cleaned', async () => {
+    const { recorder, storage, clock } = createTestRecorder();
+    const profile = recorder.open({ type: 'request' });
+    profile.addSpan({
+      id: 'a',
+      parentId: null,
+      name: 'GET /',
+      kind: 'server',
+      category: 'request',
+      startTime: clock.now,
+      durationMs: 10,
+      status: 'ok',
+      attributes: {
+        'http.route': '/',
+        'user.password': 'p',
+        'apiprofiler.token': 'x',
+        nested: { no: 1 },
+      },
+    });
+    profile.addSpan({
+      id: 'b',
+      parentId: 'a',
+      name: 'SELECT',
+      kind: 'client',
+      category: 'db',
+      startTime: clock.now + 2,
+      durationMs: 6,
+      status: 'ok',
+    });
+    clock.now += 10;
+    profile.end();
+    await recorder.flush();
+    const stored = await storage.read(profile.token);
+    expect(stored?.spans.map((span) => [span.id, span.start, span.duration])).toEqual([
+      ['a', 0, 10],
+      ['b', 2, 6],
+    ]);
+    expect(stored?.spans[0]?.attributes).toEqual({ 'http.route': '/', 'user.password': REDACTED });
+    expect(
+      (stored?.collectors['performance'] as { categories: unknown } | undefined)?.categories,
+    ).toEqual({
+      request: 4,
+      db: 6,
+    });
+  });
+
+  it('serializes dumps and custom entries', async () => {
+    const { recorder, storage } = createTestRecorder();
+    const profile = recorder.open({ type: 'request' });
+    profile.addDump(new Map([['a', 1]]), { file: '/app/x.ts', line: 3 }, 'map');
+    profile.record('flags', { flag: 'beta', value: true, secret: 's' });
+    profile.end();
+    await recorder.flush();
+    const stored = await storage.read(profile.token);
+    expect(stored?.collectors['dump']).toMatchObject({
+      dumps: [
+        {
+          value: { t: 'map', entries: [['a', 1]] },
+          origin: { file: '/app/x.ts', line: 3 },
+          label: 'map',
+        },
+      ],
+    });
+    expect(stored?.collectors['flags']).toEqual({
+      entries: [{ flag: 'beta', value: true, secret: REDACTED }],
+    });
+    expect(stored?.summary.counts.dumps).toBe(1);
+  });
+});

@@ -1,0 +1,834 @@
+import { performance } from 'node:perf_hooks';
+import { captureBody, cookieNames, parseQuery } from './body.ts';
+import type {
+  CapturedBody,
+  ConfigCollector,
+  CustomCollector,
+  DbCollector,
+  DumpCollector,
+  DumpRecord,
+  EventLoopBlock,
+  ExceptionCollector,
+  ExceptionRecord,
+  HttpCallRecord,
+  HttpClientCollector,
+  LogEntry,
+  LogsCollector,
+  PerformanceCollector,
+  QueryRecord,
+  RequestCollector,
+} from './collectors.ts';
+import type { Thresholds } from './diagnose.ts';
+import { alertCodes, DEFAULT_THRESHOLDS, diagnose } from './diagnose.ts';
+import type {
+  Alert,
+  AppInfo,
+  AttributeValue,
+  CodeLocation,
+  Profile,
+  ProfileCounts,
+  ProfileType,
+  SpanRecord,
+} from './profile.ts';
+import { SCHEMA_VERSION } from './profile.ts';
+import type { RedactOptions, Redactor } from './redact.ts';
+import { createRedactor, REDACTED } from './redact.ts';
+import type { SerializedValue } from './serialize.ts';
+import { serialize } from './serialize.ts';
+import { normalizeQuery, redactQueryParams } from './sql.ts';
+import type { ProfileStorage } from './storage.ts';
+import { categoryTimes } from './timeline.ts';
+import type { TokenGenerator } from './token.ts';
+import { generateToken } from './token.ts';
+
+/** How many entries one profile keeps per list; beyond, entries are counted as dropped. */
+export interface Limits {
+  readonly spans: number;
+  readonly queries: number;
+  readonly logs: number;
+  readonly httpCalls: number;
+  readonly exceptions: number;
+  readonly dumps: number;
+  readonly customEntries: number;
+  /** Bytes kept of a request or response body. */
+  readonly bodyBytes: number;
+  /** Characters kept of a span attribute. */
+  readonly attributeLength: number;
+}
+
+export const DEFAULT_LIMITS: Limits = {
+  spans: 5000,
+  queries: 1000,
+  logs: 1000,
+  httpCalls: 500,
+  exceptions: 100,
+  dumps: 200,
+  customEntries: 1000,
+  bodyBytes: 64 * 1024,
+  attributeLength: 2000,
+};
+
+export interface RecorderOptions {
+  readonly storage: ProfileStorage;
+  readonly app: AppInfo;
+  readonly redact?: RedactOptions;
+  readonly thresholds?: Partial<Thresholds>;
+  readonly limits?: Partial<Limits>;
+  /** The configuration panel, the same for every profile of the process. */
+  readonly config?: () => ConfigCollector | undefined;
+  /** Runs before a profile is written, off the request path: adds code snippets, for instance. */
+  readonly beforeWrite?: (profile: MutableProfile) => Promise<void> | void;
+  /** Profiles waiting to be written; beyond, their data is left out. */
+  readonly maxPendingWrites?: number;
+  /** How long a finished profile waits for its open spans, in milliseconds. */
+  readonly settleTimeoutMs?: number;
+  readonly generateToken?: TokenGenerator;
+  /** Monotonic clock in milliseconds. Defaults to `performance.now`. */
+  readonly now?: () => number;
+  /** Epoch time of `now() === 0`. Defaults to `performance.timeOrigin`. */
+  readonly timeOrigin?: number;
+  readonly onError?: (error: unknown) => void;
+}
+
+/** A profile while it is being finished; `beforeWrite` may change its collectors. */
+export interface MutableProfile extends Omit<Profile, 'collectors'> {
+  collectors: Record<string, unknown>;
+}
+
+export interface OpenOptions {
+  readonly type: ProfileType;
+  readonly name?: string;
+  readonly traceId?: string | null;
+  readonly parentToken?: string | null;
+  /** Start on the monotonic clock; defaults to now. */
+  readonly start?: number;
+}
+
+export interface QueryInput {
+  readonly system: string;
+  readonly statement: string;
+  readonly params?: readonly unknown[];
+  readonly operation?: string;
+  readonly database?: string;
+  /** Start on the monotonic clock. */
+  readonly startTime: number;
+  readonly durationMs: number;
+  readonly spanId?: string;
+  readonly error?: string;
+  readonly rows?: number;
+  readonly origin?: CodeLocation;
+}
+
+export interface LogInput {
+  readonly level: LogEntry['level'];
+  readonly message: string;
+  readonly source: string;
+  readonly time?: number;
+  readonly spanId?: string;
+  readonly context?: readonly unknown[];
+  readonly code?: string;
+}
+
+export interface HttpCallInput {
+  readonly method: string;
+  readonly url: string;
+  readonly status?: number;
+  readonly startTime: number;
+  readonly durationMs: number;
+  readonly spanId?: string;
+  readonly error?: string;
+  readonly profileToken?: string;
+  readonly profileLink?: string;
+}
+
+export interface SpanInput {
+  readonly id: string;
+  readonly parentId: string | null;
+  readonly name: string;
+  readonly kind: SpanRecord['kind'];
+  readonly category: SpanRecord['category'];
+  readonly startTime: number;
+  readonly durationMs: number;
+  readonly status: SpanRecord['status'];
+  readonly attributes?: Readonly<Record<string, unknown>>;
+}
+
+export interface RequestInput {
+  readonly method: string;
+  readonly url: string;
+  readonly headers: Readonly<Record<string, unknown>>;
+  readonly httpVersion?: string;
+  readonly ip?: string;
+}
+
+export interface ResponseInput {
+  readonly status: number;
+  readonly statusMessage?: string;
+  readonly headers: Readonly<Record<string, unknown>>;
+  readonly aborted?: boolean;
+}
+
+/** Raw bytes of a body, as captured from the stream. */
+export interface BodyInput {
+  readonly contentType: string | undefined;
+  readonly size: number;
+  readonly chunks: readonly Uint8Array[];
+}
+
+type State = 'open' | 'ending' | 'closed';
+
+/**
+ * Opens profiles, gathers what the sources record into them, and writes them once finished.
+ * Sources never throw into the application: the recorder reports its own errors to `onError`.
+ */
+export class Recorder {
+  readonly redactor: Redactor;
+  readonly limits: Limits;
+  readonly thresholds: Thresholds;
+  readonly #options: RecorderOptions;
+  readonly #now: () => number;
+  readonly #timeOrigin: number;
+  readonly #generateToken: TokenGenerator;
+  readonly #active = new Set<ActiveProfile>();
+  readonly #queue: MutableProfile[] = [];
+  #writing: Promise<void> | undefined;
+
+  constructor(options: RecorderOptions) {
+    this.#options = options;
+    this.redactor = createRedactor(options.redact);
+    this.limits = { ...DEFAULT_LIMITS, ...options.limits };
+    this.thresholds = { ...DEFAULT_THRESHOLDS, ...options.thresholds };
+    this.#now = options.now ?? (() => performance.now());
+    this.#timeOrigin = options.timeOrigin ?? performance.timeOrigin;
+    this.#generateToken = options.generateToken ?? generateToken;
+  }
+
+  get storage(): ProfileStorage {
+    return this.#options.storage;
+  }
+
+  /** The monotonic clock of the recorder, in milliseconds. */
+  now(): number {
+    return this.#now();
+  }
+
+  /** Epoch milliseconds of a time of the monotonic clock. */
+  toEpoch(time: number): number {
+    return this.#timeOrigin + time;
+  }
+
+  /** Monotonic time of an epoch time in milliseconds. */
+  fromEpoch(epochMs: number): number {
+    return epochMs - this.#timeOrigin;
+  }
+
+  /** Profiles that are open, or finished and waiting for their spans. */
+  get active(): ReadonlySet<ActiveProfile> {
+    return this.#active;
+  }
+
+  open(options: OpenOptions): ActiveProfile {
+    const profile = new ActiveProfile(
+      this,
+      this.#generateToken(),
+      options,
+      options.start ?? this.#now(),
+    );
+    this.#active.add(profile);
+    return profile;
+  }
+
+  /** Waits until every finished profile is written. */
+  async flush(): Promise<void> {
+    while (this.#writing !== undefined) await this.#writing;
+  }
+
+  /**
+   * Finishes every open profile and writes everything synchronously: the process is about to
+   * die. Profiles whose storage cannot write synchronously are lost.
+   */
+  finishAllSync(): void {
+    for (const profile of [...this.#active]) profile.finalizeNow();
+    const writeSync = this.#options.storage.writeSync?.bind(this.#options.storage);
+    if (writeSync === undefined) return;
+    for (const profile of this.#queue.splice(0)) {
+      this.#guard(() => writeSync(profile));
+    }
+  }
+
+  /** @internal */
+  reportError(error: unknown): void {
+    try {
+      this.#options.onError?.(error);
+    } catch {
+      // The error handler itself failed: nothing more can be done without risking the app.
+    }
+  }
+
+  /** @internal */
+  appInfo(framework: { name: string; version: string } | undefined): AppInfo {
+    const app = this.#options.app;
+    return framework === undefined || app.framework !== undefined ? app : { ...app, framework };
+  }
+
+  /** @internal */
+  forget(profile: ActiveProfile): void {
+    this.#active.delete(profile);
+  }
+
+  /** @internal */
+  config(): ConfigCollector | undefined {
+    return this.#guard(() => this.#options.config?.());
+  }
+
+  /** @internal */
+  enqueue(profile: MutableProfile): void {
+    const maxPending = this.#options.maxPendingWrites ?? 100;
+    if (this.#queue.length >= maxPending) {
+      stripData(profile, `${this.#queue.length} profiles were waiting to be written`);
+    }
+    this.#queue.push(profile);
+    this.#writing ??= this.#drain().finally(() => {
+      this.#writing = undefined;
+    });
+  }
+
+  get settleTimeoutMs(): number {
+    return this.#options.settleTimeoutMs ?? 1000;
+  }
+
+  async #drain(): Promise<void> {
+    // Let the response go out first: nothing is written on the request path.
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    for (let profile = this.#queue.shift(); profile !== undefined; profile = this.#queue.shift()) {
+      try {
+        await this.#options.beforeWrite?.(profile);
+      } catch (error) {
+        this.reportError(error);
+      }
+      try {
+        await this.#options.storage.write(profile as Profile);
+      } catch (error) {
+        this.reportError(error);
+      }
+    }
+  }
+
+  #guard<T>(callback: () => T): T | undefined {
+    try {
+      return callback();
+    } catch (error) {
+      this.reportError(error);
+      return undefined;
+    }
+  }
+}
+
+/** A profile being recorded. Every method is safe to call after the profile is closed. */
+export class ActiveProfile {
+  readonly token: string;
+  readonly type: ProfileType;
+  readonly startTime: number;
+  traceId: string | null;
+  parentToken: string | null;
+  name: string | undefined;
+  route: string | undefined;
+  handler: string | undefined;
+  framework: { name: string; version: string } | undefined;
+
+  readonly #recorder: Recorder;
+  #state: State = 'open';
+  #endTime: number | undefined;
+  #openSpans = 0;
+  #settleTimer: NodeJS.Timeout | undefined;
+  #profilerTime = 0;
+  readonly #heapUsedStart: number;
+  #request: Omit<RequestCollector, 'response'> | undefined;
+  #response: RequestCollector['response'];
+  #params: Record<string, string> | undefined;
+  readonly #spans: SpanRecord[] = [];
+  readonly #queries: QueryRecord[] = [];
+  readonly #logs: LogEntry[] = [];
+  readonly #calls: HttpCallRecord[] = [];
+  readonly #errors: ExceptionRecord[] = [];
+  readonly #dumps: DumpRecord[] = [];
+  readonly #blocks: EventLoopBlock[] = [];
+  readonly #custom = new Map<string, unknown[]>();
+  readonly #dropped: Record<string, number> = {};
+  #maxDelay = 0;
+
+  /** @internal */
+  constructor(recorder: Recorder, token: string, options: OpenOptions, startTime: number) {
+    this.#recorder = recorder;
+    this.token = token;
+    this.type = options.type;
+    this.name = options.name;
+    this.traceId = options.traceId ?? null;
+    this.parentToken = options.parentToken ?? null;
+    this.startTime = startTime;
+    this.#heapUsedStart = heapUsed();
+  }
+
+  get state(): State {
+    return this.#state;
+  }
+
+  get isOpen(): boolean {
+    return this.#state === 'open';
+  }
+
+  /** Milliseconds from the start of the profile to a time of the monotonic clock. */
+  offset(time: number = this.#recorder.now()): number {
+    return time - this.startTime;
+  }
+
+  setRequest(input: RequestInput): void {
+    this.#record(() => {
+      const redactor = this.#recorder.redactor;
+      const url = redactor.redactUrl(input.url);
+      const queryStart = input.url.indexOf('?');
+      const path = queryStart === -1 ? input.url : input.url.slice(0, queryStart);
+      const query = queryStart === -1 ? {} : parseQuery(input.url.slice(queryStart + 1));
+      this.#request = {
+        method: input.method,
+        url,
+        path,
+        query: redactor.redactValue(query) as Record<string, unknown>,
+        headers: redactor.redactHeaders(input.headers),
+        cookies: cookieNames(input.headers['cookie']),
+        ...(input.httpVersion === undefined ? {} : { httpVersion: input.httpVersion }),
+        ...(input.ip === undefined ? {} : { ip: input.ip }),
+      };
+    });
+  }
+
+  setRequestBody(body: BodyInput | undefined, enabled = true): void {
+    this.#record(() => {
+      if (this.#request === undefined || body === undefined) return;
+      this.#request = { ...this.#request, body: this.#body(body, enabled) };
+    });
+  }
+
+  setResponse(input: ResponseInput, body?: BodyInput, captureBody = true): void {
+    this.#record(() => {
+      const captured = body === undefined ? undefined : this.#body(body, captureBody);
+      this.#response = {
+        status: input.status,
+        ...(input.statusMessage === undefined ? {} : { statusMessage: input.statusMessage }),
+        headers: this.#recorder.redactor.redactHeaders(input.headers),
+        ...(captured === undefined ? {} : { body: captured }),
+        ...(input.aborted === true ? { aborted: true } : {}),
+      };
+    });
+  }
+
+  /** The route matched by the framework, its handler and its parameters. */
+  setRoute(route: string | undefined, handler?: string, params?: Record<string, string>): void {
+    this.#record(() => {
+      if (route !== undefined) this.route = route;
+      if (handler !== undefined) this.handler = handler;
+      if (params !== undefined) {
+        this.#params = this.#recorder.redactor.redactValue(params) as Record<string, string>;
+      }
+    });
+  }
+
+  addQuery(input: QueryInput): void {
+    this.#record(() => {
+      if (!this.#hasRoom('db', this.#queries.length, this.#recorder.limits.queries)) return;
+      const redactor = this.#recorder.redactor;
+      const params =
+        input.params === undefined
+          ? undefined
+          : redactQueryParams(input.statement, input.params, redactor.isSensitiveKey, REDACTED).map(
+              (value) => toJsonValue(value, redactor),
+            );
+      this.#queries.push({
+        id: this.#queries.length + 1,
+        system: input.system,
+        statement: input.statement,
+        normalized: normalizeQuery(input.statement),
+        ...(params === undefined ? {} : { params }),
+        ...(input.operation === undefined ? {} : { operation: input.operation }),
+        ...(input.database === undefined ? {} : { database: input.database }),
+        start: this.offset(input.startTime),
+        durationMs: input.durationMs,
+        ...(input.spanId === undefined ? {} : { spanId: input.spanId }),
+        ...(input.error === undefined ? {} : { error: input.error }),
+        ...(input.rows === undefined ? {} : { rows: input.rows }),
+        ...(input.origin === undefined ? {} : { origin: input.origin }),
+      });
+    });
+  }
+
+  addLog(input: LogInput): void {
+    this.#record(() => {
+      if (!this.#hasRoom('logs', this.#logs.length, this.#recorder.limits.logs)) return;
+      const redactor = this.#recorder.redactor;
+      const context: SerializedValue[] | undefined = input.context?.map((value) =>
+        serialize(value, { isSensitiveKey: redactor.isSensitiveKey, maxDepth: 4 }),
+      );
+      this.#logs.push({
+        level: input.level,
+        message: input.message,
+        source: input.source,
+        start: this.offset(input.time),
+        ...(input.spanId === undefined ? {} : { spanId: input.spanId }),
+        ...(context === undefined || context.length === 0 ? {} : { context }),
+        ...(input.code === undefined ? {} : { code: input.code }),
+      });
+    });
+  }
+
+  addHttpCall(input: HttpCallInput): void {
+    this.#record(() => {
+      if (!this.#hasRoom('httpClient', this.#calls.length, this.#recorder.limits.httpCalls)) return;
+      this.#calls.push({
+        method: input.method,
+        url: this.#recorder.redactor.redactUrl(input.url),
+        ...(input.status === undefined ? {} : { status: input.status }),
+        start: this.offset(input.startTime),
+        durationMs: input.durationMs,
+        ...(input.spanId === undefined ? {} : { spanId: input.spanId }),
+        ...(input.error === undefined ? {} : { error: input.error }),
+        ...(input.profileToken === undefined ? {} : { profileToken: input.profileToken }),
+        ...(input.profileLink === undefined ? {} : { profileLink: input.profileLink }),
+      });
+    });
+  }
+
+  /** Records an error; the same error object is recorded once per profile. */
+  addException(
+    record: Omit<ExceptionRecord, 'start'> & { readonly time?: number },
+    error?: unknown,
+  ): void {
+    this.#record(() => {
+      if (error !== undefined && typeof error === 'object' && error !== null) {
+        if (this.#seenErrors.has(error)) return;
+        this.#seenErrors.add(error);
+      }
+      if (!this.#hasRoom('exception', this.#errors.length, this.#recorder.limits.exceptions))
+        return;
+      const { time, ...rest } = record;
+      this.#errors.push({ ...rest, start: this.offset(time) });
+    });
+  }
+
+  readonly #seenErrors = new WeakSet<object>();
+
+  addDump(value: unknown, origin?: CodeLocation, label?: string): void {
+    this.#record(() => {
+      if (!this.#hasRoom('dump', this.#dumps.length, this.#recorder.limits.dumps)) return;
+      this.#dumps.push({
+        value: serialize(value, { isSensitiveKey: this.#recorder.redactor.isSensitiveKey }),
+        start: this.offset(),
+        ...(origin === undefined ? {} : { origin }),
+        ...(label === undefined ? {} : { label }),
+      });
+    });
+  }
+
+  addSpan(input: SpanInput): void {
+    this.#record(() => {
+      if (!this.#hasRoom('spans', this.#spans.length, this.#recorder.limits.spans)) return;
+      const attributes = this.#attributes(input.attributes);
+      this.#spans.push({
+        id: input.id,
+        parentId: input.parentId,
+        name: input.name,
+        kind: input.kind,
+        category: input.category,
+        start: this.offset(input.startTime),
+        duration: input.durationMs,
+        status: input.status,
+        ...(attributes === undefined ? {} : { attributes }),
+      });
+    });
+  }
+
+  /** Adds an entry to a custom collector. */
+  record(collector: string, entry: unknown): void {
+    this.#record(() => {
+      let entries = this.#custom.get(collector);
+      if (entries === undefined) {
+        entries = [];
+        this.#custom.set(collector, entries);
+      }
+      if (!this.#hasRoom(collector, entries.length, this.#recorder.limits.customEntries)) return;
+      entries.push(toJsonValue(entry, this.#recorder.redactor));
+    });
+  }
+
+  addEventLoopDelay(block: {
+    start: number;
+    durationMs: number;
+    openSpans: readonly string[];
+  }): void {
+    this.#record(() => {
+      this.#maxDelay = Math.max(this.#maxDelay, block.durationMs);
+      if (block.durationMs < this.#recorder.thresholds.eventLoopBlockMs) return;
+      if (this.#blocks.length >= 100) return;
+      this.#blocks.push({ ...block, start: this.offset(block.start) });
+    });
+  }
+
+  /** Time spent by the profiler for this profile, in milliseconds. */
+  addProfilerTime(ms: number): void {
+    this.#profilerTime += ms;
+  }
+
+  /** A span of this profile started: the profile waits for it before it is written. */
+  spanStarted(): void {
+    if (this.#state !== 'closed') this.#openSpans++;
+  }
+
+  spanEnded(): void {
+    if (this.#state === 'closed') return;
+    this.#openSpans = Math.max(0, this.#openSpans - 1);
+    if (this.#state === 'ending' && this.#openSpans === 0) this.finalizeNow();
+  }
+
+  /**
+   * Ends the profile. It is written once its open spans have ended, or after the settle
+   * timeout, whichever comes first.
+   */
+  end(endTime: number = this.#recorder.now()): void {
+    if (this.#state !== 'open') return;
+    this.#endTime = endTime;
+    this.#state = 'ending';
+    if (this.#openSpans === 0) {
+      this.finalizeNow();
+      return;
+    }
+    this.#settleTimer = setTimeout(() => this.finalizeNow(), this.#recorder.settleTimeoutMs);
+    this.#settleTimer.unref?.();
+  }
+
+  /** Closes the profile now and hands it to the writer. */
+  finalizeNow(): void {
+    if (this.#state === 'closed') return;
+    this.#endTime ??= this.#recorder.now();
+    this.#state = 'closed';
+    if (this.#settleTimer !== undefined) clearTimeout(this.#settleTimer);
+    this.#recorder.forget(this);
+    try {
+      this.#recorder.enqueue(this.#build());
+    } catch (error) {
+      this.#recorder.reportError(error);
+    }
+  }
+
+  #build(): MutableProfile {
+    const started = performance.now();
+    const endTime = this.#endTime ?? this.#recorder.now();
+    const durationMs = Math.max(0, endTime - this.startTime);
+    const spans = [...this.#spans].sort((a, b) => a.start - b.start);
+
+    const collectors: Record<string, unknown> = {};
+    if (this.#request !== undefined) {
+      const request: RequestCollector = {
+        ...this.#request,
+        ...(this.route === undefined ? {} : { route: this.route }),
+        ...(this.handler === undefined ? {} : { handler: this.handler }),
+        ...(this.#params === undefined ? {} : { params: this.#params }),
+        ...(this.#response === undefined ? {} : { response: this.#response }),
+      };
+      collectors['request'] = request;
+    }
+    const performanceData: PerformanceCollector = {
+      memory: { heapUsedStart: this.#heapUsedStart, heapUsedEnd: heapUsed(), rss: rss() },
+      eventLoop: { maxDelayMs: this.#maxDelay, blocks: this.#blocks },
+      profilerTimeMs: this.#profilerTime,
+      categories: categoryTimes(spans),
+    };
+    collectors['performance'] = performanceData;
+    const exception: ExceptionCollector = withDropped(
+      { errors: this.#errors },
+      this.#dropped['exception'],
+    );
+    const logs: LogsCollector = withDropped({ entries: this.#logs }, this.#dropped['logs']);
+    const db: DbCollector = withDropped({ queries: this.#queries }, this.#dropped['db']);
+    const httpClient: HttpClientCollector = withDropped(
+      { calls: this.#calls },
+      this.#dropped['httpClient'],
+    );
+    const dump: DumpCollector = withDropped({ dumps: this.#dumps }, this.#dropped['dump']);
+    collectors['exception'] = exception;
+    collectors['logs'] = logs;
+    collectors['db'] = db;
+    collectors['httpClient'] = httpClient;
+    collectors['dump'] = dump;
+    const config = this.#recorder.config();
+    if (config !== undefined) {
+      collectors['config'] =
+        this.framework === undefined ? config : { ...config, framework: this.framework };
+    }
+    for (const [name, entries] of this.#custom) {
+      const custom: CustomCollector = withDropped({ entries }, this.#dropped[name]);
+      collectors[name] = custom;
+    }
+
+    // The profiler's own time includes this build, measured up to here.
+    this.#profilerTime += performance.now() - started;
+    const alerts: Alert[] = diagnose(
+      {
+        durationMs,
+        db,
+        logs,
+        exception,
+        performance: { ...performanceData, profilerTimeMs: this.#profilerTime },
+        dropped: this.#dropped,
+      },
+      this.#recorder.thresholds,
+    );
+    collectors['performance'] = { ...performanceData, profilerTimeMs: this.#profilerTime };
+
+    const counts: ProfileCounts = {
+      queries: this.#queries.length + (this.#dropped['db'] ?? 0),
+      queryTimeMs: sum(this.#queries.map((query) => query.durationMs)),
+      httpCalls: this.#calls.length + (this.#dropped['httpClient'] ?? 0),
+      httpCallTimeMs: sum(this.#calls.map((call) => call.durationMs)),
+      logErrors: this.#logs.filter((entry) => entry.level === 'error').length,
+      logWarnings: this.#logs.filter(
+        (entry) => entry.level === 'warn' || entry.level === 'deprecation',
+      ).length,
+      exceptions: this.#errors.length + (this.#dropped['exception'] ?? 0),
+      dumps: this.#dumps.length + (this.#dropped['dump'] ?? 0),
+    };
+    const request = this.#request;
+    const incomplete = alerts.some((alert) => alert.code === 'incomplete');
+    const app = this.#recorder.appInfo(this.framework);
+
+    return {
+      token: this.token,
+      schemaVersion: SCHEMA_VERSION,
+      type: this.type,
+      traceId: this.traceId,
+      parentToken: this.parentToken,
+      startedAt: new Date(this.#recorder.toEpoch(this.startTime)).toISOString(),
+      durationMs: round3(durationMs),
+      summary: {
+        ...(request === undefined ? {} : { method: request.method, url: request.url }),
+        ...(this.#response === undefined ? {} : { status: this.#response.status }),
+        ...(this.route === undefined ? {} : { route: this.route }),
+        ...(this.handler === undefined ? {} : { handler: this.handler }),
+        ...(request?.ip === undefined ? {} : { ip: request.ip }),
+        ...(this.name === undefined ? {} : { name: this.name }),
+        counts,
+        alerts: alertCodes(alerts),
+        ...(incomplete ? { incomplete: true } : {}),
+      },
+      app,
+      collectors,
+      spans,
+      alerts,
+    };
+  }
+
+  #body(body: BodyInput, enabled: boolean): CapturedBody {
+    return captureBody(body, enabled, this.#recorder.limits.bodyBytes, this.#recorder.redactor);
+  }
+
+  #attributes(
+    input: Readonly<Record<string, unknown>> | undefined,
+  ): Record<string, AttributeValue> | undefined {
+    if (input === undefined) return undefined;
+    const redactor = this.#recorder.redactor;
+    const maxLength = this.#recorder.limits.attributeLength;
+    const output: Record<string, AttributeValue> = {};
+    let count = 0;
+    for (const [key, value] of Object.entries(input)) {
+      if (key.startsWith('apiprofiler.')) continue;
+      if (++count > 64) break;
+      if (redactor.isSensitiveKey(key.split('.').pop() ?? key)) {
+        output[key] = REDACTED;
+      } else if (typeof value === 'string') {
+        output[key] = value.length > maxLength ? `${value.slice(0, maxLength)}…` : value;
+      } else if (typeof value === 'number' || typeof value === 'boolean') {
+        output[key] = value;
+      } else if (Array.isArray(value)) {
+        output[key] = value
+          .slice(0, 50)
+          .filter((item): item is string | number | boolean =>
+            ['string', 'number', 'boolean'].includes(typeof item),
+          );
+      }
+    }
+    return count === 0 ? undefined : output;
+  }
+
+  #hasRoom(collector: string, length: number, limit: number): boolean {
+    if (length < limit) return true;
+    this.#dropped[collector] = (this.#dropped[collector] ?? 0) + 1;
+    return false;
+  }
+
+  #record(callback: () => void): void {
+    if (this.#state === 'closed') return;
+    const started = performance.now();
+    try {
+      callback();
+    } catch (error) {
+      this.#recorder.reportError(error);
+    } finally {
+      this.#profilerTime += performance.now() - started;
+    }
+  }
+}
+
+function heapUsed(): number {
+  return process.memoryUsage().heapUsed;
+}
+
+function rss(): number {
+  return process.memoryUsage.rss();
+}
+
+function sum(values: readonly number[]): number {
+  return round3(values.reduce((total, value) => total + value, 0));
+}
+
+function round3(value: number): number {
+  return Math.round(value * 1000) / 1000;
+}
+
+function withDropped<T extends object>(collector: T, dropped: number | undefined): T {
+  return dropped === undefined || dropped === 0 ? collector : { ...collector, dropped };
+}
+
+/** A JSON value safe to store: plain JSON is kept, anything else is serialized. */
+function toJsonValue(value: unknown, redactor: Redactor): unknown {
+  if (value === null || typeof value === 'string' || typeof value === 'boolean') return value;
+  if (typeof value === 'number') return Number.isFinite(value) ? value : String(value);
+  if (isPlainJson(value, 0)) return redactor.redactValue(value);
+  return serialize(value, { isSensitiveKey: redactor.isSensitiveKey });
+}
+
+function isPlainJson(value: unknown, depth: number): boolean {
+  if (depth > 20) return false;
+  if (value === null || ['string', 'boolean'].includes(typeof value)) return true;
+  if (typeof value === 'number') return Number.isFinite(value);
+  if (Array.isArray(value)) return value.every((item) => isPlainJson(item, depth + 1));
+  if (typeof value !== 'object') return false;
+  const prototype: unknown = Object.getPrototypeOf(value);
+  if (prototype !== Object.prototype && prototype !== null) return false;
+  return Object.values(value).every((item) => isPlainJson(item, depth + 1));
+}
+
+/** Keeps the header of a profile and drops its heavy data, saying why. */
+function stripData(profile: MutableProfile, reason: string): void {
+  const alert: Alert = {
+    code: 'incomplete',
+    severity: 'warning',
+    message: `The data of this profile was left out: ${reason}.`,
+    evidence: { reason },
+  };
+  profile.collectors = {};
+  (profile as { spans: readonly SpanRecord[] }).spans = [];
+  (profile as { alerts: readonly Alert[] }).alerts = [alert];
+  (profile as { summary: Profile['summary'] }).summary = {
+    ...profile.summary,
+    alerts: alertCodes([...profile.alerts, alert]),
+    incomplete: true,
+  };
+}

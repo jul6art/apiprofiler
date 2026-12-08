@@ -1,0 +1,224 @@
+import type { CodeLocation } from './profile.ts';
+import type { SerializedValue } from './serialize.ts';
+
+/**
+ * Data shapes of the built-in collectors, stored under `profile.collectors[<key>]`.
+ *
+ * Times (`start`) are milliseconds from the start of the profile, like span times.
+ */
+
+export type Headers = Readonly<Record<string, string | readonly string[]>>;
+
+/** A captured request or response body. */
+export interface CapturedBody {
+  readonly contentType?: string;
+  /** Size in bytes of what went through, including what was not kept. */
+  readonly size: number;
+  readonly truncated: boolean;
+  /** Parsed and redacted value of a JSON or form body. */
+  readonly value?: unknown;
+  /** Text of any other text body, possibly truncated. */
+  readonly text?: string;
+  /** Why the body was not kept. */
+  readonly omitted?: 'binary' | 'disabled' | 'unparsable';
+}
+
+export interface RequestCollector {
+  readonly method: string;
+  readonly url: string;
+  readonly path: string;
+  readonly query: Readonly<Record<string, unknown>>;
+  readonly headers: Headers;
+  /** Cookie names; their values are always redacted. */
+  readonly cookies: readonly string[];
+  readonly httpVersion?: string;
+  readonly ip?: string;
+  readonly body?: CapturedBody;
+  readonly route?: string;
+  readonly handler?: string;
+  readonly params?: Readonly<Record<string, string>>;
+  readonly response?: {
+    readonly status: number;
+    readonly statusMessage?: string;
+    readonly headers: Headers;
+    readonly body?: CapturedBody;
+    /** The client went away before the response was complete. */
+    readonly aborted?: boolean;
+  };
+}
+
+export interface QueryRecord {
+  /** Index of the query in the profile, from 1. */
+  readonly id: number;
+  /** Database system, as OpenTelemetry names it: `postgresql`, `mysql`, `mongodb`… */
+  readonly system: string;
+  readonly statement: string;
+  /** Statement with its literals replaced by `?`: equal for the queries of an N+1. */
+  readonly normalized: string;
+  readonly params?: readonly unknown[];
+  readonly operation?: string;
+  readonly database?: string;
+  readonly start: number;
+  readonly durationMs: number;
+  readonly spanId?: string;
+  readonly error?: string;
+  readonly rows?: number;
+  readonly origin?: CodeLocation;
+}
+
+export interface DbCollector {
+  readonly queries: readonly QueryRecord[];
+  readonly dropped?: number;
+}
+
+export type LogLevel = 'debug' | 'info' | 'log' | 'warn' | 'error' | 'deprecation';
+
+export interface LogEntry {
+  readonly level: LogLevel;
+  readonly message: string;
+  /** `console`, `process` (warnings and deprecations), or a logger's name. */
+  readonly source: string;
+  readonly start: number;
+  readonly spanId?: string;
+  /** Structured arguments beyond the message, serialized and redacted. */
+  readonly context?: readonly SerializedValue[];
+  readonly code?: string;
+}
+
+export interface LogsCollector {
+  readonly entries: readonly LogEntry[];
+  readonly dropped?: number;
+}
+
+export interface HttpCallRecord {
+  readonly method: string;
+  readonly url: string;
+  readonly status?: number;
+  readonly start: number;
+  readonly durationMs: number;
+  readonly spanId?: string;
+  readonly error?: string;
+  /** Token of the profile of the called service, read from its `X-Debug-Token` header. */
+  readonly profileToken?: string;
+  readonly profileLink?: string;
+}
+
+export interface HttpClientCollector {
+  readonly calls: readonly HttpCallRecord[];
+  readonly dropped?: number;
+}
+
+export interface StackFrame extends CodeLocation {
+  /** The frame belongs to the application, not to `node_modules` or Node itself. */
+  readonly app: boolean;
+}
+
+export interface CodeSnippet {
+  readonly file: string;
+  /** Line number of `lines[0]`. */
+  readonly firstLine: number;
+  readonly line: number;
+  readonly lines: readonly string[];
+}
+
+export type ExceptionSource = 'handler' | 'uncaught' | 'unhandled-rejection' | 'span';
+
+export interface ExceptionRecord {
+  readonly name: string;
+  readonly message: string;
+  readonly stack: string;
+  readonly frames: readonly StackFrame[];
+  readonly source: ExceptionSource;
+  readonly start: number;
+  readonly code?: string;
+  readonly snippet?: CodeSnippet;
+  readonly cause?: ExceptionRecord;
+}
+
+export interface ExceptionCollector {
+  readonly errors: readonly ExceptionRecord[];
+  readonly dropped?: number;
+}
+
+export interface DumpRecord {
+  readonly value: SerializedValue;
+  readonly start: number;
+  readonly origin?: CodeLocation;
+  readonly label?: string;
+}
+
+export interface DumpCollector {
+  readonly dumps: readonly DumpRecord[];
+  readonly dropped?: number;
+}
+
+export interface EventLoopBlock {
+  readonly start: number;
+  readonly durationMs: number;
+  /** Spans open while the loop was blocked: one of them blocked it. */
+  readonly openSpans: readonly string[];
+}
+
+export interface PerformanceCollector {
+  readonly memory: {
+    readonly heapUsedStart: number;
+    readonly heapUsedEnd: number;
+    readonly rss: number;
+  };
+  readonly eventLoop: {
+    readonly maxDelayMs: number;
+    readonly blocks: readonly EventLoopBlock[];
+  };
+  /** Time spent in the profiler's own code for this profile. */
+  readonly profilerTimeMs: number;
+  /** Time per span category, children excluded. */
+  readonly categories: Readonly<Record<string, number>>;
+}
+
+export interface ConfigCollector {
+  readonly runtime: {
+    readonly node: string;
+    readonly v8: string;
+    readonly platform: string;
+    readonly arch: string;
+  };
+  readonly framework?: { readonly name: string; readonly version: string };
+  /** Names of the environment variables; values are never stored. */
+  readonly env: readonly string[];
+  /** Installed versions of the dependencies of the project's `package.json`. */
+  readonly dependencies: Readonly<Record<string, string>>;
+  readonly execArgv: readonly string[];
+  readonly argv: readonly string[];
+  readonly cwd: string;
+  /** Collection that is on: `opentelemetry` (preload), `adapter`, `generic`. */
+  readonly mode: readonly string[];
+}
+
+export interface CustomCollector {
+  readonly entries: readonly unknown[];
+  readonly dropped?: number;
+}
+
+/** The keys of the built-in collectors. */
+export interface BuiltInCollectors {
+  readonly request?: RequestCollector;
+  readonly performance?: PerformanceCollector;
+  readonly exception?: ExceptionCollector;
+  readonly logs?: LogsCollector;
+  readonly httpClient?: HttpClientCollector;
+  readonly db?: DbCollector;
+  readonly dump?: DumpCollector;
+  readonly config?: ConfigCollector;
+}
+
+/** Names of the built-in panels, in display order. */
+export const BUILT_IN_PANELS: readonly (keyof BuiltInCollectors)[] = [
+  'request',
+  'performance',
+  'exception',
+  'logs',
+  'db',
+  'httpClient',
+  'dump',
+  'config',
+];

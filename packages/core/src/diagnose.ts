@@ -1,0 +1,239 @@
+import type {
+  DbCollector,
+  ExceptionCollector,
+  LogsCollector,
+  PerformanceCollector,
+  QueryRecord,
+} from './collectors.ts';
+import type { Alert, AlertCode, CodeLocation } from './profile.ts';
+import { ALERT_CODES } from './profile.ts';
+
+/** Thresholds of the automatic detections. */
+export interface Thresholds {
+  /** Executions of one normalized query that make an N+1. */
+  readonly nPlusOne: number;
+  readonly slowQueryMs: number;
+  readonly eventLoopBlockMs: number;
+  /** Share of the profile's duration spent in the profiler, from 0 to 1. */
+  readonly profilerOverhead: number;
+}
+
+export const DEFAULT_THRESHOLDS: Thresholds = {
+  nPlusOne: 5,
+  slowQueryMs: 100,
+  eventLoopBlockMs: 50,
+  profilerOverhead: 0.1,
+};
+
+export interface DiagnoseInput {
+  readonly durationMs: number;
+  readonly db?: DbCollector | undefined;
+  readonly logs?: LogsCollector | undefined;
+  readonly exception?: ExceptionCollector | undefined;
+  readonly performance?: PerformanceCollector | undefined;
+  /** Collectors that dropped entries, with their counts. */
+  readonly dropped?: Readonly<Record<string, number>> | undefined;
+}
+
+const MAX_EVIDENCE_ITEMS = 10;
+
+/**
+ * Runs the automatic detections on a closed profile. The result depends on the data only, in a
+ * stable order: alerts follow `ALERT_CODES`, then the order of the data.
+ */
+export function diagnose(
+  input: DiagnoseInput,
+  thresholds: Thresholds = DEFAULT_THRESHOLDS,
+): Alert[] {
+  const alerts: Alert[] = [];
+  const queries = input.db?.queries ?? [];
+
+  alerts.push(...detectNPlusOne(queries, thresholds));
+  alerts.push(...detectDuplicates(queries));
+  alerts.push(...detectSlowQueries(queries, thresholds));
+
+  for (const block of input.performance?.eventLoop.blocks ?? []) {
+    if (block.durationMs < thresholds.eventLoopBlockMs) continue;
+    alerts.push({
+      code: 'event-loop-blocked',
+      severity: 'warning',
+      message: `The event loop was blocked for ${round(block.durationMs)} ms at ${round(block.start)} ms.`,
+      evidence: { start: block.start, durationMs: block.durationMs, openSpans: block.openSpans },
+    });
+  }
+
+  const profilerTimeMs = input.performance?.profilerTimeMs ?? 0;
+  if (input.durationMs > 0 && profilerTimeMs > input.durationMs * thresholds.profilerOverhead) {
+    alerts.push({
+      code: 'profiler-overhead',
+      severity: 'warning',
+      message: `The profiler took ${round(profilerTimeMs)} ms of this ${round(input.durationMs)} ms profile.`,
+      evidence: { profilerTimeMs, durationMs: input.durationMs },
+    });
+  }
+
+  for (const error of input.exception?.errors ?? []) {
+    if (error.source !== 'unhandled-rejection') continue;
+    alerts.push({
+      code: 'unhandled-rejection',
+      severity: 'error',
+      message: `Unhandled promise rejection: ${error.name}: ${firstLine(error.message)}`,
+      evidence: { name: error.name, message: error.message },
+      ...originOf(error.frames.find((frame) => frame.app)),
+    });
+  }
+
+  const entries = input.logs?.entries ?? [];
+  const errorLogs = entries.filter((entry) => entry.level === 'error');
+  if (errorLogs.length > 0) {
+    alerts.push({
+      code: 'error-log',
+      severity: 'error',
+      message: `${plural(errorLogs.length, 'error was', 'errors were')} logged.`,
+      evidence: {
+        count: errorLogs.length,
+        messages: errorLogs.slice(0, MAX_EVIDENCE_ITEMS).map((entry) => firstLine(entry.message)),
+      },
+    });
+  }
+  const deprecations = entries.filter((entry) => entry.level === 'deprecation');
+  if (deprecations.length > 0) {
+    alerts.push({
+      code: 'deprecation',
+      severity: 'warning',
+      message: `${plural(deprecations.length, 'deprecation was', 'deprecations were')} reported.`,
+      evidence: {
+        count: deprecations.length,
+        messages: deprecations
+          .slice(0, MAX_EVIDENCE_ITEMS)
+          .map(
+            (entry) =>
+              (entry.code === undefined ? '' : `${entry.code}: `) + firstLine(entry.message),
+          ),
+      },
+    });
+  }
+
+  const dropped = Object.entries(input.dropped ?? {}).filter(([, count]) => count > 0);
+  if (dropped.length > 0) {
+    alerts.push({
+      code: 'incomplete',
+      severity: 'warning',
+      message: `Entries were left out of this profile: ${dropped
+        .map(([name, count]) => `${count} in ${name}`)
+        .join(', ')}.`,
+      evidence: Object.fromEntries(dropped),
+    });
+  }
+
+  return alerts.sort((a, b) => ALERT_CODES.indexOf(a.code) - ALERT_CODES.indexOf(b.code));
+}
+
+/** The codes of a list of alerts, each once, in report order. */
+export function alertCodes(alerts: readonly Alert[]): AlertCode[] {
+  return ALERT_CODES.filter((code) => alerts.some((alert) => alert.code === code));
+}
+
+function detectNPlusOne(queries: readonly QueryRecord[], thresholds: Thresholds): Alert[] {
+  const groups = new Map<string, QueryRecord[]>();
+  for (const query of queries) {
+    const key = `${query.system}\u0000${query.normalized}`;
+    const group = groups.get(key);
+    if (group === undefined) groups.set(key, [query]);
+    else group.push(query);
+  }
+
+  const alerts: Alert[] = [];
+  for (const group of groups.values()) {
+    if (group.length < thresholds.nPlusOne) continue;
+    const first = group[0] as QueryRecord;
+    const totalMs = group.reduce((sum, query) => sum + query.durationMs, 0);
+    alerts.push({
+      code: 'n+1',
+      severity: 'warning',
+      message: `The same query ran ${group.length} times (${round(totalMs)} ms in all): ${first.normalized}`,
+      evidence: {
+        query: first.normalized,
+        count: group.length,
+        totalMs,
+        queryIds: group.slice(0, MAX_EVIDENCE_ITEMS * 5).map((query) => query.id),
+      },
+      ...originOf(first.origin),
+    });
+  }
+  return alerts;
+}
+
+function detectDuplicates(queries: readonly QueryRecord[]): Alert[] {
+  const groups = new Map<string, QueryRecord[]>();
+  for (const query of queries) {
+    const key = `${query.system}\u0000${query.statement}\u0000${stableJson(query.params)}`;
+    const group = groups.get(key);
+    if (group === undefined) groups.set(key, [query]);
+    else group.push(query);
+  }
+
+  const alerts: Alert[] = [];
+  for (const group of groups.values()) {
+    if (group.length < 2) continue;
+    const first = group[0] as QueryRecord;
+    alerts.push({
+      code: 'duplicate-query',
+      severity: 'warning',
+      message: `The same query ran ${group.length} times with the same parameters: ${first.normalized}`,
+      evidence: {
+        query: first.statement,
+        count: group.length,
+        queryIds: group.slice(0, MAX_EVIDENCE_ITEMS * 5).map((query) => query.id),
+      },
+      ...originOf(first.origin),
+    });
+  }
+  return alerts;
+}
+
+function detectSlowQueries(queries: readonly QueryRecord[], thresholds: Thresholds): Alert[] {
+  return queries
+    .filter((query) => query.durationMs > thresholds.slowQueryMs)
+    .map((query) => ({
+      code: 'slow-query' as const,
+      severity: 'warning' as const,
+      message: `Query #${query.id} took ${round(query.durationMs)} ms: ${query.normalized}`,
+      evidence: { queryId: query.id, durationMs: query.durationMs, query: query.normalized },
+      ...originOf(query.origin),
+    }));
+}
+
+function originOf(location: CodeLocation | undefined): { origin?: CodeLocation } {
+  if (location === undefined) return {};
+  const { file, line } = location;
+  return {
+    origin: {
+      file,
+      line,
+      ...(location.column === undefined ? {} : { column: location.column }),
+      ...(location.function === undefined ? {} : { function: location.function }),
+    },
+  };
+}
+
+function stableJson(value: unknown): string {
+  try {
+    return JSON.stringify(value) ?? '';
+  } catch {
+    return '';
+  }
+}
+
+function firstLine(text: string): string {
+  const line = text.split('\n', 1)[0] ?? '';
+  return line.length > 200 ? `${line.slice(0, 199)}…` : line;
+}
+
+function plural(count: number, one: string, many: string): string {
+  return `${count} ${count === 1 ? one : many}`;
+}
+
+function round(value: number): number {
+  return Math.round(value * 10) / 10;
+}
