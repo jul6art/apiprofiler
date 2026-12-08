@@ -1,0 +1,45 @@
+{
+  "name": "@apiprofiler/vite",
+  "version": "0.0.0",
+  "description": "Vite plugin of apiprofiler, a per-request profiler for JavaScript backends: the toolbar in a frontend served by Vite, with the profile of each API call. Work in progress.",
+  "keywords": [
+    "profiler",
+    "vite",
+    "vite-plugin",
+    "debug-toolbar",
+    "api"
+  ],
+  "homepage": "https://github.com/jul6art/apiprofiler#readme",
+  "bugs": {
+    "url": "https://github.com/jul6art/apiprofiler/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/jul6art/apiprofiler.git",
+    "directory": "packages/vite"
+  },
+  "license": "MIT",
+  "author": "Jul6art",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "dependencies": {
+    "@apiprofiler/ui": "0.0.0"
+  },
+  "peerDependencies": {
+    "vite": ">=5.0.0"
+  },
+  "engines": {
+    "node": ">=22.15.0"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}

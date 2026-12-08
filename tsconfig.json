@@ -61,6 +61,12 @@
     },
     {
       "path": "packages/cli/test"
+    },
+    {
+      "path": "packages/vite"
+    },
+    {
+      "path": "packages/vite/test"
     }
   ]
 }
