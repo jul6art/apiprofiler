@@ -1,6 +1,8 @@
 import { performance } from 'node:perf_hooks';
 import { captureBody, cookieNames, parseQuery } from './body.ts';
 import type {
+  CacheCallRecord,
+  CacheCollector,
   CapturedBody,
   ConfigCollector,
   CustomCollector,
@@ -14,12 +16,20 @@ import type {
   HttpClientCollector,
   LogEntry,
   LogsCollector,
+  MailRecord,
+  MailsCollector,
+  MessageRecord,
+  MessagesCollector,
   PerformanceCollector,
   QueryRecord,
+  RenderRecord,
   RequestCollector,
   RouteEntry,
   RoutingCollector,
   SecurityCollector,
+  ValidationCollector,
+  ValidationFailure,
+  ViewsCollector,
 } from './collectors.ts';
 import type { Thresholds } from './diagnose.ts';
 import { alertCodes, DEFAULT_THRESHOLDS, diagnose } from './diagnose.ts';
@@ -53,6 +63,11 @@ export interface Limits {
   readonly exceptions: number;
   readonly dumps: number;
   readonly customEntries: number;
+  readonly cacheCalls: number;
+  readonly messages: number;
+  readonly mails: number;
+  readonly renders: number;
+  readonly validationFailures: number;
   /** Bytes kept of a request or response body. */
   readonly bodyBytes: number;
   /** Characters kept of a span attribute. */
@@ -67,6 +82,11 @@ export const DEFAULT_LIMITS: Limits = {
   exceptions: 100,
   dumps: 200,
   customEntries: 1000,
+  cacheCalls: 1000,
+  messages: 500,
+  mails: 100,
+  renders: 200,
+  validationFailures: 20,
   bodyBytes: 64 * 1024,
   attributeLength: 2000,
 };
@@ -105,6 +125,60 @@ export interface OpenOptions {
   readonly parentToken?: string | null;
   /** Start on the monotonic clock; defaults to now. */
   readonly start?: number;
+}
+
+/** A call to a cache store; times on the monotonic clock. */
+export interface CacheCallInput {
+  readonly system: string;
+  readonly operation: string;
+  readonly statement?: string;
+  readonly startTime: number;
+  readonly durationMs: number;
+  readonly spanId?: string;
+  readonly error?: string;
+}
+
+export interface MessageInput {
+  readonly system: string;
+  readonly operation: string;
+  readonly destination?: string;
+  readonly startTime: number;
+  readonly durationMs: number;
+  readonly spanId?: string;
+  readonly error?: string;
+}
+
+export interface MailInput {
+  readonly from?: string;
+  readonly to?: readonly string[];
+  readonly cc?: readonly string[];
+  readonly bcc?: readonly string[];
+  readonly subject?: string;
+  readonly text?: string;
+  readonly html?: string;
+  readonly attachments?: readonly { readonly filename: string; readonly contentType?: string }[];
+  readonly startTime: number;
+  readonly durationMs: number;
+  readonly messageId?: string;
+  readonly error?: string;
+}
+
+export interface RenderInput {
+  readonly template: string;
+  readonly startTime: number;
+  readonly durationMs?: number;
+  readonly keys?: readonly string[];
+  readonly error?: string;
+}
+
+export interface ValidationInput {
+  readonly source: string;
+  readonly location?: string;
+  readonly errors: readonly {
+    readonly path?: string;
+    readonly message: string;
+    readonly keyword?: string;
+  }[];
 }
 
 export interface QueryInput {
@@ -391,6 +465,11 @@ export class ActiveProfile {
   readonly #calls: HttpCallRecord[] = [];
   readonly #errors: ExceptionRecord[] = [];
   readonly #dumps: DumpRecord[] = [];
+  readonly #cacheCalls: CacheCallRecord[] = [];
+  readonly #messages: MessageRecord[] = [];
+  readonly #mails: MailRecord[] = [];
+  readonly #renders: RenderRecord[] = [];
+  readonly #validation: ValidationFailure[] = [];
   readonly #blocks: EventLoopBlock[] = [];
   readonly #custom = new Map<string, unknown[]>();
   readonly #seenErrors = new WeakSet<object>();
@@ -594,6 +673,85 @@ export class ActiveProfile {
     });
   }
 
+  addCacheCall(input: CacheCallInput): void {
+    this.#record(() => {
+      if (!this.#hasRoom('cache', this.#cacheCalls.length, this.#recorder.limits.cacheCalls))
+        return;
+      this.#cacheCalls.push({
+        system: input.system,
+        operation: input.operation,
+        ...(input.statement === undefined ? {} : { statement: truncate(input.statement, 2000) }),
+        start: this.offset(input.startTime),
+        durationMs: input.durationMs,
+        ...(input.spanId === undefined ? {} : { spanId: input.spanId }),
+        ...(input.error === undefined ? {} : { error: input.error }),
+      });
+    });
+  }
+
+  addMessage(input: MessageInput): void {
+    this.#record(() => {
+      if (!this.#hasRoom('messages', this.#messages.length, this.#recorder.limits.messages)) return;
+      this.#messages.push({
+        system: input.system,
+        operation: input.operation,
+        ...(input.destination === undefined ? {} : { destination: input.destination }),
+        start: this.offset(input.startTime),
+        durationMs: input.durationMs,
+        ...(input.spanId === undefined ? {} : { spanId: input.spanId }),
+        ...(input.error === undefined ? {} : { error: input.error }),
+      });
+    });
+  }
+
+  /** An e-mail sent: its addresses and subject, its text and HTML cut to the body limit. */
+  addMail(input: MailInput): void {
+    this.#record(() => {
+      if (!this.#hasRoom('mails', this.#mails.length, this.#recorder.limits.mails)) return;
+      const limit = this.#recorder.limits.bodyBytes;
+      this.#mails.push({
+        ...(input.from === undefined ? {} : { from: input.from }),
+        to: input.to ?? [],
+        cc: input.cc ?? [],
+        bcc: input.bcc ?? [],
+        ...(input.subject === undefined ? {} : { subject: input.subject }),
+        ...(input.text === undefined ? {} : { text: truncate(input.text, limit) }),
+        ...(input.html === undefined ? {} : { html: truncate(input.html, limit) }),
+        attachments: input.attachments ?? [],
+        start: this.offset(input.startTime),
+        durationMs: input.durationMs,
+        ...(input.messageId === undefined ? {} : { messageId: input.messageId }),
+        ...(input.error === undefined ? {} : { error: input.error }),
+      });
+    });
+  }
+
+  addRender(input: RenderInput): void {
+    this.#record(() => {
+      if (!this.#hasRoom('views', this.#renders.length, this.#recorder.limits.renders)) return;
+      this.#renders.push({
+        template: input.template,
+        start: this.offset(input.startTime),
+        ...(input.durationMs === undefined ? {} : { durationMs: input.durationMs }),
+        keys: input.keys ?? [],
+        ...(input.error === undefined ? {} : { error: input.error }),
+      });
+    });
+  }
+
+  /** An input the framework refused, with the schema's errors. */
+  addValidationFailure(input: ValidationInput): void {
+    this.#record(() => {
+      if (this.#validation.length >= this.#recorder.limits.validationFailures) return;
+      this.#validation.push({
+        source: input.source,
+        ...(input.location === undefined ? {} : { location: input.location }),
+        errors: input.errors.slice(0, 100),
+        start: this.offset(),
+      });
+    });
+  }
+
   addDump(value: unknown, origin?: CodeLocation, label?: string): void {
     this.#record(() => {
       if (!this.#hasRoom('dump', this.#dumps.length, this.#recorder.limits.dumps)) return;
@@ -740,6 +898,33 @@ export class ActiveProfile {
     collectors['db'] = db;
     collectors['httpClient'] = httpClient;
     collectors['dump'] = dump;
+    // The newer panels are written only when they have something to show.
+    if (this.#cacheCalls.length > 0) {
+      const cache: CacheCollector = withDropped(
+        { calls: this.#cacheCalls },
+        this.#dropped['cache'],
+      );
+      collectors['cache'] = cache;
+    }
+    if (this.#messages.length > 0) {
+      const messages: MessagesCollector = withDropped(
+        { messages: this.#messages },
+        this.#dropped['messages'],
+      );
+      collectors['messages'] = messages;
+    }
+    if (this.#mails.length > 0) {
+      const mails: MailsCollector = withDropped({ mails: this.#mails }, this.#dropped['mails']);
+      collectors['mails'] = mails;
+    }
+    if (this.#renders.length > 0) {
+      const views: ViewsCollector = withDropped({ renders: this.#renders }, this.#dropped['views']);
+      collectors['views'] = views;
+    }
+    if (this.#validation.length > 0) {
+      const validation: ValidationCollector = { failures: this.#validation };
+      collectors['validation'] = validation;
+    }
     const config = this.#recorder.config();
     if (config !== undefined) {
       collectors['config'] =
@@ -786,6 +971,9 @@ export class ActiveProfile {
       ).length,
       exceptions: this.#errors.length + (this.#dropped['exception'] ?? 0),
       dumps: this.#dumps.length + (this.#dropped['dump'] ?? 0),
+      cacheCalls: this.#cacheCalls.length + (this.#dropped['cache'] ?? 0),
+      messages: this.#messages.length + (this.#dropped['messages'] ?? 0),
+      mails: this.#mails.length + (this.#dropped['mails'] ?? 0),
     };
     const request = this.#request;
     const incomplete = alerts.some((alert) => alert.code === 'incomplete');
@@ -876,6 +1064,10 @@ function heapUsed(): number {
 
 function rss(): number {
   return process.memoryUsage.rss();
+}
+
+function truncate(text: string, length: number): string {
+  return text.length > length ? `${text.slice(0, length)}…` : text;
 }
 
 function sum(values: readonly number[]): number {

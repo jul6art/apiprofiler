@@ -198,6 +198,95 @@ export interface ConfigCollector {
   readonly mode: readonly string[];
 }
 
+/** A call to a cache store (Redis, Memcached). */
+export interface CacheCallRecord {
+  readonly system: string;
+  readonly operation: string;
+  /** The command with its key, as the instrumentation reports it (values are not kept). */
+  readonly statement?: string;
+  readonly start: number;
+  readonly durationMs: number;
+  readonly spanId?: string;
+  readonly error?: string;
+}
+
+export interface CacheCollector {
+  readonly calls: readonly CacheCallRecord[];
+  readonly dropped?: number;
+}
+
+/** A message sent to a queue or a topic during the profile. */
+export interface MessageRecord {
+  /** amqp, kafka, bullmq… as OpenTelemetry names it. */
+  readonly system: string;
+  readonly operation: string;
+  readonly destination?: string;
+  readonly start: number;
+  readonly durationMs: number;
+  readonly spanId?: string;
+  readonly error?: string;
+}
+
+export interface MessagesCollector {
+  readonly messages: readonly MessageRecord[];
+  readonly dropped?: number;
+}
+
+/** An e-mail sent during the profile. */
+export interface MailRecord {
+  readonly from?: string;
+  readonly to: readonly string[];
+  readonly cc: readonly string[];
+  readonly bcc: readonly string[];
+  readonly subject?: string;
+  readonly text?: string;
+  /** The HTML of the message, shown in a sandboxed frame without scripts. */
+  readonly html?: string;
+  readonly attachments: readonly { readonly filename: string; readonly contentType?: string }[];
+  readonly start: number;
+  readonly durationMs: number;
+  readonly messageId?: string;
+  readonly error?: string;
+}
+
+export interface MailsCollector {
+  readonly mails: readonly MailRecord[];
+  readonly dropped?: number;
+}
+
+/** An input the framework refused: the schema's errors, by path. */
+export interface ValidationFailure {
+  /** fastify, nestjs… */
+  readonly source: string;
+  /** body, querystring, params, headers, when the framework says. */
+  readonly location?: string;
+  readonly errors: readonly {
+    readonly path?: string;
+    readonly message: string;
+    readonly keyword?: string;
+  }[];
+  readonly start: number;
+}
+
+export interface ValidationCollector {
+  readonly failures: readonly ValidationFailure[];
+}
+
+/** A template rendered during the profile. */
+export interface RenderRecord {
+  readonly template: string;
+  readonly start: number;
+  readonly durationMs?: number;
+  /** Names of the data given to the template; the values are not kept. */
+  readonly keys: readonly string[];
+  readonly error?: string;
+}
+
+export interface ViewsCollector {
+  readonly renders: readonly RenderRecord[];
+  readonly dropped?: number;
+}
+
 /** The user a request was made as. */
 export interface SecurityCollector {
   /** A short name: the user's username, email, name or id. */
@@ -239,6 +328,11 @@ export interface BuiltInCollectors {
   readonly config?: ConfigCollector;
   readonly routing?: RoutingCollector;
   readonly security?: SecurityCollector;
+  readonly cache?: CacheCollector;
+  readonly messages?: MessagesCollector;
+  readonly mails?: MailsCollector;
+  readonly validation?: ValidationCollector;
+  readonly views?: ViewsCollector;
 }
 
 /** Names of the built-in panels, in display order. */
@@ -253,4 +347,9 @@ export const BUILT_IN_PANELS: readonly (keyof BuiltInCollectors)[] = [
   'config',
   'routing',
   'security',
+  'cache',
+  'messages',
+  'mails',
+  'validation',
+  'views',
 ];

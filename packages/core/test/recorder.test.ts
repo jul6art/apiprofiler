@@ -98,6 +98,9 @@ describe('Recorder', () => {
       logWarnings: 1,
       exceptions: 0,
       dumps: 0,
+      cacheCalls: 0,
+      messages: 0,
+      mails: 0,
     });
     expect(stored?.summary.alerts).toEqual(['n+1', 'slow-query', 'error-log']);
     const db = stored?.collectors['db'] as DbCollector;
@@ -343,5 +346,74 @@ describe('Recorder', () => {
       tokens.map(async (token) => (await storage.read(token))?.summary.alerts),
     );
     expect(alerts).toEqual([[], [], [], ['profiler-overhead']]);
+  });
+
+  it('records cache calls, messages, mails, renders and refused inputs, and counts them', async () => {
+    const { recorder, storage, clock } = createTestRecorder();
+    const profile = recorder.open({ type: 'request' });
+    profile.addCacheCall({
+      system: 'redis',
+      operation: 'get',
+      statement: 'get user:7',
+      startTime: clock.now,
+      durationMs: 1,
+    });
+    profile.addMessage({
+      system: 'kafka',
+      operation: 'send',
+      destination: 'orders',
+      startTime: clock.now,
+      durationMs: 2,
+    });
+    profile.addMail({
+      to: ['ada@example.test'],
+      subject: 'Welcome',
+      html: '<p>Hi</p>',
+      startTime: clock.now,
+      durationMs: 3,
+    });
+    profile.addRender({ template: 'home', startTime: clock.now, durationMs: 4, keys: ['user'] });
+    profile.addValidationFailure({
+      source: 'fastify',
+      location: 'body',
+      errors: [{ path: '/email', message: 'must match format "email"', keyword: 'format' }],
+    });
+    profile.end();
+    await recorder.flush();
+    const stored = await storage.read(profile.token);
+    expect(stored?.summary.counts).toMatchObject({ cacheCalls: 1, messages: 1, mails: 1 });
+    expect(stored?.collectors['cache']).toEqual({
+      calls: [
+        { system: 'redis', operation: 'get', statement: 'get user:7', start: 0, durationMs: 1 },
+      ],
+    });
+    expect(stored?.collectors['messages']).toMatchObject({
+      messages: [{ system: 'kafka', destination: 'orders' }],
+    });
+    expect(stored?.collectors['mails']).toMatchObject({
+      mails: [{ to: ['ada@example.test'], cc: [], bcc: [], subject: 'Welcome', attachments: [] }],
+    });
+    expect(stored?.collectors['views']).toEqual({
+      renders: [{ template: 'home', start: 0, durationMs: 4, keys: ['user'] }],
+    });
+    expect(stored?.collectors['validation']).toMatchObject({
+      failures: [{ source: 'fastify', location: 'body', errors: [{ path: '/email' }] }],
+    });
+  });
+
+  it('writes the newer panels only when they have something to show', async () => {
+    const { recorder, storage } = createTestRecorder();
+    const profile = recorder.open({ type: 'request' });
+    profile.end();
+    await recorder.flush();
+    const stored = await storage.read(profile.token);
+    expect(Object.keys(stored?.collectors ?? {}).sort()).toEqual([
+      'db',
+      'dump',
+      'exception',
+      'httpClient',
+      'logs',
+      'performance',
+    ]);
   });
 });

@@ -1,6 +1,8 @@
 export { captureBody, cookieNames, isTextContentType, parseQuery } from './body.ts';
 export type {
   BuiltInCollectors,
+  CacheCallRecord,
+  CacheCollector,
   CapturedBody,
   CodeSnippet,
   ConfigCollector,
@@ -19,13 +21,21 @@ export type {
   LogEntry,
   LogLevel,
   LogsCollector,
+  MailRecord,
+  MailsCollector,
+  MessageRecord,
+  MessagesCollector,
   PerformanceCollector,
   QueryRecord,
+  RenderRecord,
   RequestCollector,
   RouteEntry,
   RoutingCollector,
   SecurityCollector,
   StackFrame,
+  ValidationCollector,
+  ValidationFailure,
+  ViewsCollector,
 } from './collectors.ts';
 export { BUILT_IN_PANELS } from './collectors.ts';
 export type { DiagnoseInput, Thresholds } from './diagnose.ts';
@@ -66,16 +76,21 @@ export {
 } from './profile.ts';
 export type {
   BodyInput,
+  CacheCallInput,
   HttpCallInput,
   Limits,
   LogInput,
+  MailInput,
+  MessageInput,
   MutableProfile,
   OpenOptions,
   QueryInput,
   RecorderOptions,
+  RenderInput,
   RequestInput,
   ResponseInput,
   SpanInput,
+  ValidationInput,
 } from './recorder.ts';
 export { ActiveProfile, DEFAULT_LIMITS, Recorder } from './recorder.ts';
 export type { RedactOptions, Redactor } from './redact.ts';

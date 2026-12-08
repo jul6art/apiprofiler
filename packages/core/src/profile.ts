@@ -71,6 +71,9 @@ export interface ProfileCounts {
   readonly logWarnings: number;
   readonly exceptions: number;
   readonly dumps: number;
+  readonly cacheCalls: number;
+  readonly messages: number;
+  readonly mails: number;
 }
 
 export interface ProfileSummary {
@@ -167,5 +170,8 @@ export function emptyCounts(): ProfileCounts {
     logWarnings: 0,
     exceptions: 0,
     dumps: 0,
+    cacheCalls: 0,
+    messages: 0,
+    mails: 0,
   };
 }
