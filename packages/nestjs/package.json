@@ -1,0 +1,50 @@
+{
+  "name": "@apiprofiler/nestjs",
+  "version": "0.0.0",
+  "description": "NestJS module of apiprofiler, a per-request profiler for JavaScript backends: route, controller method, errors, and the profiler UI under /_profiler. Work in progress.",
+  "keywords": [
+    "profiler",
+    "web-profiler",
+    "debug-toolbar",
+    "nestjs",
+    "nest",
+    "opentelemetry",
+    "mcp"
+  ],
+  "homepage": "https://github.com/jul6art/apiprofiler#readme",
+  "bugs": {
+    "url": "https://github.com/jul6art/apiprofiler/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/jul6art/apiprofiler.git",
+    "directory": "packages/nestjs"
+  },
+  "license": "MIT",
+  "author": "Jul6art",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "dependencies": {
+    "@apiprofiler/core": "0.0.0",
+    "@apiprofiler/node": "0.0.0"
+  },
+  "peerDependencies": {
+    "@nestjs/common": "^10.0.0 || ^11.0.0 || ^12.0.0",
+    "@nestjs/core": "^10.0.0 || ^11.0.0 || ^12.0.0",
+    "rxjs": "^7.1.0"
+  },
+  "engines": {
+    "node": ">=22.15.0"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}

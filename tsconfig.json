@@ -28,6 +28,12 @@
     },
     {
       "path": "packages/fastify/test"
+    },
+    {
+      "path": "packages/nestjs"
+    },
+    {
+      "path": "packages/nestjs/test"
     }
   ]
 }

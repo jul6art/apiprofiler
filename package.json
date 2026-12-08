@@ -24,6 +24,9 @@
     "@biomejs/biome": "2.6.10",
     "@electric-sql/pglite": "0.6.2",
     "@electric-sql/pglite-socket": "0.3.2",
+    "@nestjs/common": "12.6.3",
+    "@nestjs/core": "12.6.3",
+    "@nestjs/platform-express": "12.6.3",
     "@types/express": "5.0.6",
     "@types/node": "22.20.7",
     "@types/pg": "8.23.1",
@@ -32,6 +35,8 @@
     "fastify": "5.12.8",
     "fastify-plugin": "6.0.1",
     "pg": "8.23.1",
+    "reflect-metadata": "0.2.2",
+    "rxjs": "7.8.2",
     "typescript": "7.0.2",
     "vitest": "5.1.2"
   },

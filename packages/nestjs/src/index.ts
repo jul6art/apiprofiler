@@ -1,0 +1,105 @@
+import type { IncomingMessage, ServerResponse } from 'node:http';
+import type { ProfilerOptions } from '@apiprofiler/node';
+import {
+  getRuntime,
+  handleNodeRequest,
+  profileOfRequest,
+  recordHandlerError,
+  startAdapter,
+} from '@apiprofiler/node';
+import type {
+  CallHandler,
+  DynamicModule,
+  ExecutionContext,
+  MiddlewareConsumer,
+  NestInterceptor,
+  NestMiddleware,
+  NestModule,
+} from '@nestjs/common';
+import { Injectable, Module, RequestMethod } from '@nestjs/common';
+import { APP_INTERCEPTOR } from '@nestjs/core';
+import type { Observable } from 'rxjs';
+import { catchError, throwError } from 'rxjs';
+
+export type { ProfilerOptions } from '@apiprofiler/node';
+
+/** A request as Nest hands it over: Express's, or Fastify's with the Node request in `raw`. */
+interface PlatformRequest {
+  readonly raw?: IncomingMessage;
+  readonly baseUrl?: string;
+  readonly route?: { readonly path?: unknown };
+  readonly routeOptions?: { readonly url?: string };
+  readonly routerPath?: string;
+  readonly params?: Record<string, string>;
+}
+
+/** Adds the route, the controller method and the errors of each request to its profile. */
+export class ProfilerInterceptor implements NestInterceptor {
+  intercept(context: ExecutionContext, next: CallHandler): Observable<unknown> {
+    const runtime = getRuntime();
+    if (runtime === undefined || context.getType() !== 'http') return next.handle();
+    const request = context.switchToHttp().getRequest<PlatformRequest>();
+    const profile = profileOfRequest(request.raw ?? request);
+    if (profile !== undefined) {
+      const expressPath = request.route?.path;
+      const route =
+        typeof expressPath === 'string'
+          ? `${request.baseUrl ?? ''}${expressPath}`
+          : (request.routeOptions?.url ?? request.routerPath);
+      profile.setRoute(route, `${context.getClass().name}.${context.getHandler().name}`, {
+        ...(request.params ?? {}),
+      });
+    }
+    return next.handle().pipe(
+      catchError((error: unknown) => {
+        recordHandlerError(runtime, profile, error);
+        return throwError(() => error);
+      }),
+    );
+  }
+}
+Injectable()(ProfilerInterceptor);
+
+/** Serves the profiler under its path; every other request goes on. */
+export class ProfilerMiddleware implements NestMiddleware {
+  use(
+    request: IncomingMessage & { raw?: IncomingMessage },
+    response: ServerResponse & { raw?: ServerResponse },
+    next: () => void,
+  ): void {
+    const runtime = getRuntime();
+    if (runtime === undefined) {
+      next();
+      return;
+    }
+    handleNodeRequest(runtime, request.raw ?? request, response.raw ?? response).then(
+      (handled) => {
+        if (!handled) next();
+      },
+      (error: unknown) => {
+        runtime.reportError(error);
+        next();
+      },
+    );
+  }
+}
+Injectable()(ProfilerMiddleware);
+
+/** The module: `imports: [ProfilerModule.forRoot()]` in the root module. */
+export class ProfilerModule implements NestModule {
+  static forRoot(options: ProfilerOptions = {}): DynamicModule {
+    const runtime = startAdapter('nestjs', options);
+    return {
+      module: ProfilerModule,
+      global: true,
+      providers:
+        runtime === undefined ? [] : [{ provide: APP_INTERCEPTOR, useClass: ProfilerInterceptor }],
+    };
+  }
+
+  configure(consumer: MiddlewareConsumer): void {
+    if (getRuntime() === undefined) return;
+    consumer.apply(ProfilerMiddleware).forRoutes({ path: '*', method: RequestMethod.ALL });
+  }
+}
+Module({})(ProfilerModule);
