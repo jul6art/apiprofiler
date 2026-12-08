@@ -201,6 +201,9 @@ function blocks(header: ProfileHeader): Child {
           h('b', {}, String(counts.httpCalls)),
           ' outgoing',
         ),
+    summary.user === undefined
+      ? null
+      : link('security', '', icon('user', 14), h('b', {}, summary.user)),
     header.app.framework === undefined
       ? null
       : h(

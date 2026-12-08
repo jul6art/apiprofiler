@@ -30,6 +30,7 @@ const PATHS: Readonly<Record<string, readonly string[]>> = {
     'M17 7l2-2',
   ],
   routing: ['M12 3v18', 'M5 6h11l3 3-3 3H5z', 'M19 14H8l-3 3 3 3h11z'],
+  user: ['M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8z', 'M4 21c0-4 4-6 8-6s8 2 8 6'],
   custom: ['M4 4h7v7H4z', 'M13 4h7v7h-7z', 'M4 13h7v7H4z', 'M13 13h7v7h-7z'],
   copy: [
     'M9 9h11a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H10a1 1 0 0 1-1-1V9z',

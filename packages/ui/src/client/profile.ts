@@ -250,6 +250,9 @@ function blocks(profile: Profile, go: (id: string) => (event: Event) => void): C
           h('b', {}, String(counts.exceptions)),
           counts.exceptions === 1 ? ' exception' : ' exceptions',
         ),
+    summary.user === undefined
+      ? null
+      : block('security', '', icon('user', 15), h('b', {}, summary.user)),
     performance === undefined
       ? null
       : block(

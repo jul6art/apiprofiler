@@ -15,6 +15,7 @@ import type {
   QueryRecord,
   RequestCollector,
   RoutingCollector,
+  SecurityCollector,
 } from '@apiprofiler/core';
 import { BASE } from './api.ts';
 import { codeBlock } from './code.ts';
@@ -58,6 +59,7 @@ const BUILT_IN = new Set([
   'dump',
   'config',
   'routing',
+  'security',
 ]);
 
 /** The panels of a profile, in the order of the Symfony profiler, then the custom ones. */
@@ -72,6 +74,7 @@ export function panelsOf(profile: Profile): Panel[] {
   const dump = collectors['dump'] as DumpCollector | undefined;
   const config = collectors['config'] as ConfigCollector | undefined;
   const routing = collectors['routing'] as RoutingCollector | undefined;
+  const security = collectors['security'] as SecurityCollector | undefined;
   const counts = profile.summary.counts;
   const errors = exception?.errors ?? [];
   const entries = logs?.entries ?? [];
@@ -174,6 +177,37 @@ export function panelsOf(profile: Profile): Panel[] {
                 h('div', { class: 'card-body' }, valueTree(entry.value)),
               ),
             ),
+    },
+    {
+      id: 'security',
+      title: 'Security',
+      icon: 'user',
+      ...(security === undefined ? {} : { badge: security.label }),
+      empty: security === undefined,
+      render: () =>
+        security === undefined
+          ? none(
+              'No user: the request was anonymous, or the user is not on request.user (see the getUser option).',
+            )
+          : [
+              section(
+                'User',
+                keyValues([
+                  ['User', security.label],
+                  [
+                    'Roles',
+                    security.roles.length === 0
+                      ? '–'
+                      : h(
+                          'span',
+                          {},
+                          security.roles.map((role) => h('span', { class: 'tag' }, role)),
+                        ),
+                  ],
+                ]),
+              ),
+              section('Object', h('div', { class: 'card-body' }, valueTree(security.user))),
+            ],
     },
     {
       id: 'routing',
