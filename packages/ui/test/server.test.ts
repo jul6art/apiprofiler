@@ -88,6 +88,19 @@ describe('handleUiRequest', () => {
     expect(summary['collectors']).toBeUndefined();
   });
 
+  it('searches the URL or the start of a token', async () => {
+    const orders = profile();
+    const other = profile({ summary: { ...orders.summary, url: '/users' } });
+    await storage.write(orders);
+    await storage.write(other);
+    const byUrl = (await (await get('/api/profiles?q=USERS'))?.json()) as { token: string }[];
+    expect(byUrl.map((header) => header.token)).toEqual([other.token]);
+    const byToken = (await (await get(`/api/profiles?q=${orders.token.slice(0, 12)}`))?.json()) as {
+      token: string;
+    }[];
+    expect(byToken.map((header) => header.token)).toContain(orders.token);
+  });
+
   it('says when a recent profile is still being written', async () => {
     const recent = await get(`/api/profiles/${generate()}`);
     expect(recent?.status).toBe(404);

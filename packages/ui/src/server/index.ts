@@ -2,7 +2,13 @@ import { readFile } from 'node:fs/promises';
 import { extname, join, normalize, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { AlertCode, ProfileQuery, ProfileStorage, ProfileType } from '@apiprofiler/core';
-import { ALERT_CODES, isProfileToken, PROFILE_TYPES, tokenTime } from '@apiprofiler/core';
+import {
+  ALERT_CODES,
+  isProfileToken,
+  MAX_LIST_LIMIT,
+  PROFILE_TYPES,
+  tokenTime,
+} from '@apiprofiler/core';
 
 /** What the UI needs from the server that mounts it. */
 export interface UiContext {
@@ -55,7 +61,17 @@ export async function handleUiRequest(
     return redirect(latest === undefined ? `${basePath}/` : `${basePath}/${latest.token}`);
   }
   if (subPath.startsWith('/assets/')) return asset(subPath.slice(1));
-  if (subPath === '/api/profiles') return json(await storage.list(listQuery(url.searchParams)));
+  if (subPath === '/api/profiles') {
+    const query = listQuery(url.searchParams);
+    const text = url.searchParams.get('q')?.trim().toLowerCase();
+    if (text === undefined || text === '') return json(await storage.list(query));
+    // The search field matches a part of the URL or the start of a token.
+    const matches = (await storage.list({ ...query, limit: MAX_LIST_LIMIT })).filter(
+      (header) =>
+        header.token.startsWith(text) || (header.summary.url ?? '').toLowerCase().includes(text),
+    );
+    return json(matches.slice(0, query.limit ?? 50));
+  }
 
   const api = /^\/api\/profiles\/([0-9a-z]{14})(\/children|\/summary)?$/.exec(subPath);
   if (api !== null) {

@@ -29,6 +29,16 @@ const FILTERS: readonly Filter[] = [
     ],
   },
   {
+    name: 'period',
+    label: 'Since',
+    options: [
+      ['', 'Any time'],
+      ['5m', '5 min'],
+      ['1h', '1 hour'],
+      ['today', 'Today'],
+    ],
+  },
+  {
     name: 'method',
     label: 'Method',
     options: [
@@ -75,10 +85,18 @@ export function renderList(root: HTMLElement): void {
   );
   const search = h('input', {
     type: 'search',
-    placeholder: 'URL contains…',
-    value: params.get('url') ?? '',
-    'aria-label': 'URL contains',
+    placeholder: 'URL or token…',
+    value: params.get('q') ?? params.get('url') ?? '',
+    'aria-label': 'URL or token',
   });
+  const ip = h('input', {
+    type: 'search',
+    placeholder: 'Client IP',
+    value: params.get('ip') ?? '',
+    'aria-label': 'Client IP',
+    class: 'ip',
+  });
+  const tokenHint = h('p', { class: 'token-hint', hidden: true });
   const minimum = h('input', {
     type: 'number',
     min: 0,
@@ -103,7 +121,7 @@ export function renderList(root: HTMLElement): void {
   const refresh = async (): Promise<void> => {
     const current = ++generation;
     try {
-      const profiles = await listProfiles(params);
+      const profiles = await listProfiles(queryOf(params));
       if (current !== generation) return;
       const selectedToken = tokens[selected];
       tokens = profiles.map((profile) => profile.token);
@@ -114,10 +132,12 @@ export function renderList(root: HTMLElement): void {
       replaceChildren(
         status,
         profiles.length === 0
-          ? emptyState(
-              'No profile yet',
-              'Send a request to the application: its profile appears here.',
-            )
+          ? params.size > 0
+            ? emptyState('No profile matches these filters')
+            : emptyState(
+                'No profile yet',
+                'Send a request to the application: its profile appears here.',
+              )
           : `${profiles.length} most recent profiles · updated ${clock(new Date().toISOString())}`,
       );
     } catch (error) {
@@ -146,8 +166,29 @@ export function renderList(root: HTMLElement): void {
     if (value === '') params.delete(name);
     else params.set(name, value);
   };
+  // A token typed in the search field opens its profile: Enter, or the link that appears.
+  const tokenOf = (value: string): string | undefined =>
+    /^[0-9a-z]{14}$/.test(value.trim()) ? value.trim() : undefined;
   search.addEventListener('input', () => {
-    setParam('url', search.value.trim());
+    const token = tokenOf(search.value);
+    tokenHint.hidden = token === undefined;
+    if (token !== undefined) {
+      replaceChildren(
+        tokenHint,
+        'Press Enter to open ',
+        h('a', { href: `${BASE}/${token}` }, `profile ${token}`),
+        '.',
+      );
+    }
+    setParam('q', search.value.trim());
+    apply();
+  });
+  search.addEventListener('keydown', (event) => {
+    const token = tokenOf(search.value);
+    if (event.key === 'Enter' && token !== undefined) location.href = `${BASE}/${token}`;
+  });
+  ip.addEventListener('input', () => {
+    setParam('ip', ip.value.trim());
     apply();
   });
   minimum.addEventListener('input', () => {
@@ -187,8 +228,10 @@ export function renderList(root: HTMLElement): void {
         { class: 'filters' },
         filters,
         h('label', { class: 'search' }, icon('search', 14), search, h('kbd', {}, '/')),
+        ip,
         minimum,
       ),
+      tokenHint,
       h(
         'div',
         { class: 'table-box' },
@@ -290,4 +333,20 @@ function row(profile: ProfileHeader): HTMLElement {
       copyButton(() => profile.token, { label: `Copy the token ${profile.token}`, iconOnly: true }),
     ),
   );
+}
+
+const PERIODS: Readonly<Record<string, () => number>> = {
+  '5m': () => Date.now() - 5 * 60 * 1000,
+  '1h': () => Date.now() - 60 * 60 * 1000,
+  today: () => new Date().setHours(0, 0, 0, 0),
+};
+
+/** The API's query for the page's filters: the period becomes a start time, now. */
+function queryOf(params: URLSearchParams): URLSearchParams {
+  const query = new URLSearchParams(params);
+  const period = query.get('period');
+  query.delete('period');
+  const since = period === null ? undefined : PERIODS[period]?.();
+  if (since !== undefined) query.set('since', String(since));
+  return query;
 }

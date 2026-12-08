@@ -1472,3 +1472,12 @@ table {
     display: none;
   }
 }
+
+.filters > input.ip {
+  width: 9rem;
+}
+.token-hint {
+  margin: -6px 0 12px;
+  font-size: 13px;
+  color: var(--muted);
+}
