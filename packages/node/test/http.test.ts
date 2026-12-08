@@ -43,6 +43,15 @@ beforeAll(async () => {
         // Blocks the event loop on purpose.
       }
       response.end('done');
+    } else if (url.pathname === '/page') {
+      const html = '<!doctype html><html><body><h1>Page</h1></body></html>';
+      response.setHeader('content-type', 'text/html; charset=utf-8');
+      response.setHeader('content-length', Buffer.byteLength(html));
+      response.end(html);
+    } else if (url.pathname === '/streamed-page') {
+      response.setHeader('content-type', 'text/html');
+      response.write('<html><body>');
+      response.end('</body></html>');
     } else if (url.pathname === '/binary') {
       response.setHeader('content-type', 'image/png');
       response.end(Buffer.alloc(100));
@@ -207,6 +216,39 @@ describe('request profiles without the preload', () => {
       ).end();
     });
     expect(forbidden).toBe(403);
+  });
+
+  it('injects the toolbar in the HTML pages, once an adapter serves the profiler', async () => {
+    const before = await (await fetch(`${app.url}/page`)).text();
+    expect(before).not.toContain('toolbar.js');
+    runtime.mounted = true;
+    try {
+      const response = await fetch(`${app.url}/page`);
+      const html = await response.text();
+      const token = response.headers.get('x-debug-token');
+      expect(html).toBe(
+        `<!doctype html><html><body><h1>Page</h1><script type="module" src="/_profiler/assets/client/toolbar.js" data-apiprofiler-token="${token}" data-apiprofiler-base="/_profiler"></script></body></html>`,
+      );
+      expect(Number(response.headers.get('content-length'))).toBe(Buffer.byteLength(html));
+      const profile = await waitForProfile(storage, token);
+      expect(
+        (profile.collectors['request'] as RequestCollector).response?.body?.text,
+      ).not.toContain('toolbar.js');
+      expect(await (await fetch(`${app.url}/streamed-page`)).text()).toBe(
+        '<html><body></body></html>',
+      );
+      expect(
+        await (
+          await fetch(`${app.url}/json`, {
+            method: 'POST',
+            body: '{}',
+            headers: { 'content-type': 'application/json' },
+          })
+        ).text(),
+      ).not.toContain('toolbar');
+    } finally {
+      runtime.mounted = false;
+    }
   });
 
   it('records nothing outside a request', () => {

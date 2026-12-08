@@ -71,6 +71,8 @@ function openRequestProfile(
     ...(request.socket.remoteAddress === undefined ? {} : { ip: request.socket.remoteAddress }),
   });
 
+  if (runtime.mounted && runtime.options.toolbar)
+    injectToolbar(response, runtime.options.path, profile.token);
   const captureBodies = runtime.options.captureBodies;
   const maxBytes = runtime.options.maxBodyBytes;
   const requestBody = tapRequestBody(request, captureBodies, maxBytes);
@@ -121,6 +123,59 @@ function openRequestProfile(
   response.once('finish', () => finish(false));
   response.once('close', () => finish(!response.writableFinished));
   profile.addProfilerTime(performance.now() - started);
+}
+
+/**
+ * Adds the toolbar's script before `</body>` of an HTML page sent in one piece. Streamed,
+ * compressed or partial responses are left as they are. The script is a file served under the
+ * profiler's path, so a `script-src 'self'` policy lets it through.
+ */
+function injectToolbar(response: ServerResponse, path: string, token: string): void {
+  const write = response.write;
+  const end = response.end;
+  let streamed = false;
+  response.write = function (this: ServerResponse, ...args: unknown[]) {
+    streamed = true;
+    return (write as (...rest: unknown[]) => boolean).apply(this, args);
+  } as ServerResponse['write'];
+  response.end = function (this: ServerResponse, chunk?: unknown, ...rest: unknown[]) {
+    try {
+      const page = streamed || this.headersSent ? undefined : htmlOf(this, chunk, rest[0]);
+      if (page !== undefined) {
+        const at = page.toLowerCase().lastIndexOf('</body>');
+        if (at !== -1) {
+          const tag = `<script type="module" src="${path}/assets/client/toolbar.js" data-apiprofiler-token="${token}" data-apiprofiler-base="${path}"></script>`;
+          const injected = `${page.slice(0, at)}${tag}${page.slice(at)}`;
+          if (this.getHeader('content-length') !== undefined)
+            this.setHeader('content-length', Buffer.byteLength(injected));
+          const encodingFirst = typeof rest[0] === 'string';
+          return (end as (...args: unknown[]) => ServerResponse).call(
+            this,
+            injected,
+            ...(encodingFirst ? ['utf8', ...rest.slice(1)] : rest),
+          );
+        }
+      }
+    } catch {
+      // The page goes out as it was.
+    }
+    return (end as (...args: unknown[]) => ServerResponse).call(this, chunk, ...rest);
+  } as ServerResponse['end'];
+}
+
+function htmlOf(response: ServerResponse, chunk: unknown, encoding: unknown): string | undefined {
+  const type = response.getHeader('content-type');
+  if (typeof type !== 'string' || !/^text\/html\b/i.test(type)) return undefined;
+  if (response.getHeader('content-encoding') !== undefined) return undefined;
+  if (response.statusCode === 204 || response.statusCode === 304 || response.statusCode < 200)
+    return undefined;
+  if (typeof chunk === 'string')
+    return typeof encoding === 'string' && encoding !== 'utf8' && encoding !== 'utf-8'
+      ? undefined
+      : chunk;
+  if (chunk instanceof Uint8Array)
+    return Buffer.from(chunk.buffer, chunk.byteOffset, chunk.byteLength).toString('utf8');
+  return undefined;
 }
 
 /** Lets a page of another origin read the token headers of a CORS response. */

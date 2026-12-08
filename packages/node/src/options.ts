@@ -30,6 +30,8 @@ export interface ProfilerOptions {
   readonly port?: number;
   /** Editor scheme of the links to source files. */
   readonly ide?: string;
+  /** Inject the toolbar in the HTML pages the application renders (with an adapter). */
+  readonly toolbar?: boolean;
   /** Name of the service, shown in profiles. Defaults to the `name` of the project's `package.json`. */
   readonly service?: string;
 }
@@ -46,6 +48,7 @@ export interface ResolvedOptions {
   readonly allowedHosts: readonly string[];
   readonly port: number;
   readonly ide: string;
+  readonly toolbar: boolean;
   readonly service: string | undefined;
 }
 
@@ -121,6 +124,7 @@ export function resolveOptions(
     allowedHosts: [...DEFAULT_ALLOWED_HOSTS, ...(options.allowedHosts ?? [])],
     port: Number.isInteger(port) && port >= 0 && port < 65536 ? port : DEFAULT_PORT,
     ide: options.ide ?? 'vscode',
+    toolbar: options.toolbar ?? true,
     service: options.service,
   };
 }
