@@ -11,6 +11,7 @@ import type {
 } from '@apiprofiler/core';
 import { FileStorage, findProjectRoot, Recorder } from '@apiprofiler/core';
 import { collectConfig } from './config.ts';
+import { readConfigFile } from './config-file.ts';
 import { watchConsole } from './console.ts';
 import { watchEventLoop } from './event-loop.ts';
 import { addSnippets } from './exceptions.ts';
@@ -230,10 +231,15 @@ export function start(options: ProfilerOptions = {}): Runtime | undefined {
       existing.configure({ ...existing.userOptions, ...options });
     return existing;
   }
-  const resolved = resolveOptions(options);
+  // The configuration file first; options given in code (an adapter's) win over it.
+  const fromFile = readConfigFile(findProjectRoot(), (message) =>
+    process.stderr.write(`[apiprofiler] ${message}\n`),
+  );
+  const merged = fromFile === undefined ? options : { ...fromFile.options, ...options };
+  const resolved = resolveOptions(merged);
   if (!resolved.enabled) return undefined;
   const runtime = new Runtime(resolved);
-  runtime.userOptions = options;
+  runtime.userOptions = merged;
   (globalThis as Record<symbol, Runtime>)[RUNTIME] = runtime;
   runtime.watch();
   return runtime;

@@ -14,4 +14,13 @@ for JavaScript backends (Express, Fastify, NestJS, Hono), with a toolbar, a web 
 - Without the preload, an adapter still profiles requests, responses, logs and errors (reduced mode).
 - `dump(value)`, `measure(name, fn)` and `record(panel, entry)` add data to the current profile.
 
+Options come from an optional `apiprofiler.config.ts` (or `.mts`, `.mjs`, `.js`, `.cjs`, `.json`) at the
+root of the project, then from the adapter's call, which wins:
+
+```ts
+import { defineConfig } from '@apiprofiler/node';
+
+export default defineConfig({ path: '/_profiler', ide: 'cursor', capture: { bodies: false } });
+```
+
 Work in progress: nothing is released yet.

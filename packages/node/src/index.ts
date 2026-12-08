@@ -1,5 +1,6 @@
 export { frameworkVersion, recordHandlerError, startAdapter } from './adapter.ts';
 export { currentToken, dump, measure, record } from './api.ts';
+export { CONFIG_FILES, defineConfig, readConfigFile } from './config-file.ts';
 export { describeError } from './exceptions.ts';
 export { profileOfRequest } from './http-server.ts';
 export type { IgnoreRule, ProfilerOptions, ResolvedOptions } from './options.ts';
