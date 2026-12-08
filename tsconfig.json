@@ -18,6 +18,12 @@
       "path": "packages/ui/test"
     },
     {
+      "path": "packages/mcp"
+    },
+    {
+      "path": "packages/mcp/test"
+    },
+    {
       "path": "packages/node"
     },
     {

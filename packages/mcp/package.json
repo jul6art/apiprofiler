@@ -1,0 +1,45 @@
+{
+  "name": "@apiprofiler/mcp",
+  "version": "0.0.0",
+  "description": "MCP server of apiprofiler, a per-request profiler for JavaScript backends: coding agents read the same profiles as the developer, over stdio or HTTP. Work in progress.",
+  "keywords": [
+    "mcp",
+    "model-context-protocol",
+    "profiler",
+    "debugging",
+    "agent",
+    "opentelemetry"
+  ],
+  "homepage": "https://github.com/jul6art/apiprofiler#readme",
+  "bugs": {
+    "url": "https://github.com/jul6art/apiprofiler/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/jul6art/apiprofiler.git",
+    "directory": "packages/mcp"
+  },
+  "license": "MIT",
+  "author": "Jul6art",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "engines": {
+    "node": ">=22.15.0"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "dependencies": {
+    "@apiprofiler/core": "0.0.0",
+    "@modelcontextprotocol/server": "^2.4.0",
+    "zod": "^4.6.7"
+  }
+}
