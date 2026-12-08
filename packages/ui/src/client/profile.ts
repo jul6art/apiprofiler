@@ -69,7 +69,7 @@ function view(
   children: readonly ProfileHeader[],
   imported = false,
 ): void {
-  const panels = panelsOf(profile);
+  const panels = panelsOf(profile, imported);
   const body = h('section', { class: 'panel', 'aria-live': 'off' });
   const nav = h('nav', { class: 'panel-nav', 'aria-label': 'Panels' });
   const select = (panel: Panel, focus = false): void => {

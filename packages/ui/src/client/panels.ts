@@ -100,7 +100,13 @@ const BUILT_IN = new Set([
 ]);
 
 /** The panels of a profile, in the order of the Symfony profiler, then the custom ones. */
-export function panelsOf(profile: Profile): Panel[] {
+/**
+ * The panels of a profile. One read from a file (`imported`) has no server behind it: it offers
+ * neither Explain nor Replay.
+ */
+export function panelsOf(profile: Profile, imported = false): Panel[] {
+  const canExplain = CAN_EXPLAIN && !imported;
+  const canReplay = CAN_REPLAY && !imported;
   const collectors = profile.collectors;
   const request = collectors['request'] as RequestCollector | undefined;
   const performance = collectors['performance'] as PerformanceCollector | undefined;
@@ -146,7 +152,7 @@ export function panelsOf(profile: Profile): Panel[] {
       render: () =>
         request === undefined
           ? none('No request data in this profile.')
-          : requestPanel(request, profile.token),
+          : requestPanel(request, profile.token, canReplay),
     },
     {
       id: 'performance',
@@ -194,7 +200,9 @@ export function panelsOf(profile: Profile): Panel[] {
         : { badge: String(counts.queries), ...(dbAlert ? { badgeClass: 'count-warn' } : {}) }),
       empty: counts.queries === 0,
       render: () =>
-        db === undefined || db.queries.length === 0 ? none('No query.') : dbPanel(profile, db),
+        db === undefined || db.queries.length === 0
+          ? none('No query.')
+          : dbPanel(profile, db, canExplain),
     },
     {
       id: 'http-client',
@@ -735,12 +743,12 @@ function replayButton(token: string): HTMLElement {
   return h('p', { class: 'replay' }, button, outcome);
 }
 
-function requestPanel(request: RequestCollector, token: string): Child {
+function requestPanel(request: RequestCollector, token: string, canReplay: boolean): Child {
   const response = request.response;
   return [
     section(
       'Replay this request',
-      CAN_REPLAY ? replayButton(token) : null,
+      canReplay ? replayButton(token) : null,
       codeBlock({
         title: 'Shell',
         variants: [
@@ -972,7 +980,7 @@ interface QueryRow {
   readonly alerts: readonly string[];
 }
 
-function dbPanel(profile: Profile, db: DbCollector): Child {
+function dbPanel(profile: Profile, db: DbCollector, canExplain: boolean): Child {
   // The queries of an N+1 fold into one row; the others keep theirs, in order.
   const grouped = new Map<number, number[]>();
   for (const alert of profile.alerts) {
@@ -1035,7 +1043,7 @@ function dbPanel(profile: Profile, db: DbCollector): Child {
         h(
           'tbody',
           {},
-          rows.map((row) => queryRow(profile.token, row)),
+          rows.map((row) => queryRow(profile.token, row, canExplain)),
         ),
       ),
     ),
@@ -1047,7 +1055,7 @@ function dbPanel(profile: Profile, db: DbCollector): Child {
   ];
 }
 
-function queryRow(token: string, row: QueryRow): HTMLElement {
+function queryRow(token: string, row: QueryRow, canExplain: boolean): HTMLElement {
   const [first] = row.queries;
   if (first === undefined) return h('tr');
   const last = row.queries[row.queries.length - 1] ?? first;
@@ -1055,7 +1063,7 @@ function queryRow(token: string, row: QueryRow): HTMLElement {
   const time = row.queries.reduce((sum, query) => sum + query.durationMs, 0);
   const actions: Node[] = [];
   const plan = h('div', { class: 'plan' });
-  if (CAN_EXPLAIN && first.system === 'postgresql') {
+  if (canExplain && first.system === 'postgresql') {
     actions.push(
       h(
         'button',
