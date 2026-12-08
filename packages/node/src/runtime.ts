@@ -12,6 +12,7 @@ import { watchHttpServer } from './http-server.ts';
 import type { ProfilerOptions, ResolvedOptions } from './options.ts';
 import { resolveOptions } from './options.ts';
 import { watchProcess } from './process.ts';
+import { stopLocalServer } from './server.ts';
 
 const RUNTIME = Symbol.for('apiprofiler.runtime');
 
@@ -140,6 +141,7 @@ export class Runtime {
         this.reportError(error);
       }
     }
+    await stopLocalServer(this);
     for (const profile of [...this.recorder.active]) profile.finalizeNow();
     await this.recorder.flush();
     if (getRuntime() === this) delete (globalThis as Record<symbol, unknown>)[RUNTIME];

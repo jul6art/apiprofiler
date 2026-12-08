@@ -172,6 +172,30 @@ describe('request profiles without the preload', () => {
     expect((profile.collectors['request'] as RequestCollector).response?.aborted).toBe(true);
   });
 
+  it('serves the profiler on a local port when no adapter mounts it', async () => {
+    for (let attempt = 0; attempt < 50 && runtime.localServer === undefined; attempt++) {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    expect(runtime.localServer?.port).toBe(7400);
+    const missing = await fetch('http://127.0.0.1:7400/_profiler/api/nothing');
+    expect(missing.status).toBe(404);
+    expect(await missing.json()).toEqual({ error: 'Not found' });
+    const elsewhere = await fetch('http://127.0.0.1:7400/somewhere', { redirect: 'manual' });
+    expect(elsewhere.status).toBe(302);
+    expect(elsewhere.headers.get('location')).toBe('/_profiler');
+    await elsewhere.text();
+    const forbidden = await new Promise<number>((resolve) => {
+      httpRequest(
+        { host: '127.0.0.1', port: 7400, path: '/_profiler', headers: { host: 'evil.test' } },
+        (incoming) => {
+          incoming.resume();
+          resolve(incoming.statusCode ?? 0);
+        },
+      ).end();
+    });
+    expect(forbidden).toBe(403);
+  });
+
   it('records nothing outside a request', () => {
     expect(currentToken()).toBeUndefined();
     expect(() => dump('nowhere')).not.toThrow();

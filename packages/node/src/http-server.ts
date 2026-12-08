@@ -5,6 +5,7 @@ import type { ActiveProfile, BodyInput } from '@apiprofiler/core';
 import { isTextContentType } from '@apiprofiler/core';
 import { isIgnored, pathOf } from './options.ts';
 import type { Runtime } from './runtime.ts';
+import { ensureLocalServer } from './server.ts';
 
 const PROFILE = Symbol.for('apiprofiler.profile');
 const TOKEN_HEADERS = ['X-Debug-Token', 'X-Debug-Token-Link'];
@@ -46,7 +47,9 @@ function openRequestProfile(
   response: ServerResponse,
 ): void {
   const recorder = runtime.recorder;
+  if (!runtime.mounted) ensureLocalServer(runtime);
   const profile = recorder.open({ type: 'request' });
+  profile.framework = runtime.framework;
   const started = performance.now();
   (request as Tagged)[PROFILE] = profile;
   (response as Tagged)[PROFILE] = profile;
@@ -107,8 +110,9 @@ function openRequestProfile(
           status: response.statusCode >= 500 ? 'error' : 'unset',
         });
       }
-      // Runs once the response is sent: not counted as overhead of the request.
-      profile.end(endTime);
+      // Runs once the response is sent: not counted as overhead of the request. Ending on the
+      // next turn lets the adapters' own `finish` listeners add the route first.
+      setImmediate(() => profile.end(endTime));
     } catch (error) {
       runtime.reportError(error);
     }
