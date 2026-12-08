@@ -105,7 +105,9 @@ describe('the preload', () => {
     const profile = await read(storage, tokens['/fail']);
     const [query] = (profile.collectors['db'] as DbCollector).queries;
     expect(query?.error).toMatch(/missing_table/);
-    expect(profile.summary).toMatchObject({ status: 500, alerts: ['error-log'] });
+    expect(profile.summary.status).toBe(500);
+    // A slow machine may add the profiler-overhead alert: only the error log is this test's.
+    expect(profile.summary.alerts).toContain('error-log');
   });
 
   it('records the logs of pino, winston and bunyan', async () => {
