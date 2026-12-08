@@ -8,7 +8,7 @@ import { trace } from '@opentelemetry/api';
 import type { Runtime } from './runtime.ts';
 import { getRuntime } from './runtime.ts';
 
-/** Attribute that files a span of `measure()` under the `section` category. */
+/** Attribute that files a span under a category: `section` for `measure()`, `middleware`. */
 export const CATEGORY_ATTRIBUTE = 'apiprofiler.category';
 
 /**
@@ -86,6 +86,41 @@ export function measure<T>(name: string, callback: () => T): T {
     end(true);
     throw error;
   }
+}
+
+/**
+ * Starts a step of the request's lifecycle that the framework's instrumentation does not show (a
+ * NestJS guard or interceptor): a span of the timeline and of the events panel, in the current
+ * profile. Returns the function that ends it. For adapters.
+ */
+export function lifecycleStep(name: string): (failed: boolean) => void {
+  const runtime = getRuntime();
+  const profile = runtime?.currentProfile();
+  if (runtime === undefined || profile === undefined) return () => {};
+  if (runtime.modes.has('opentelemetry')) {
+    const span = trace
+      .getTracer('apiprofiler')
+      .startSpan(name, { attributes: { [CATEGORY_ATTRIBUTE]: 'middleware' } });
+    return (failed) => {
+      if (failed) span.setStatus({ code: 2 });
+      span.end();
+    };
+  }
+  const recorder = runtime.recorder;
+  const startTime = recorder.now();
+  const id = randomBytes(8).toString('hex');
+  return (failed) => {
+    profile.addSpan({
+      id,
+      parentId: `${profile.token}-request`,
+      name,
+      kind: 'internal',
+      category: 'middleware',
+      startTime,
+      durationMs: recorder.now() - startTime,
+      status: failed ? 'error' : 'unset',
+    });
+  };
 }
 
 /** Adds an entry to a custom panel of the current profile. */

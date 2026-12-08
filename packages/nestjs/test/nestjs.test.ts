@@ -8,7 +8,13 @@ import type { SecurityCollector } from '@apiprofiler/core';
 import { MemoryStorage } from '@apiprofiler/core';
 import { getRuntime } from '@apiprofiler/node';
 import { adapterSuite } from '@apiprofiler/test-suite';
-import type { CanActivate, ExecutionContext, PipeTransform } from '@nestjs/common';
+import type {
+  CallHandler,
+  CanActivate,
+  ExecutionContext,
+  NestInterceptor,
+  PipeTransform,
+} from '@nestjs/common';
 import {
   BadRequestException,
   Body,
@@ -21,6 +27,7 @@ import {
   Render,
   UnauthorizedException,
   UseGuards,
+  UseInterceptors,
 } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { AuthGuard } from '@nestjs/passport';
@@ -146,6 +153,14 @@ class RolesGuard implements CanActivate {
 }
 Injectable()(RolesGuard);
 
+/** Wraps the stream the handler gives, as interceptors do. */
+class TimingInterceptor implements NestInterceptor {
+  intercept(_context: ExecutionContext, next: CallHandler): Observable<unknown> {
+    return next.handle();
+  }
+}
+Injectable()(TimingInterceptor);
+
 class AdminController {
   admin(): string {
     return 'welcome';
@@ -164,6 +179,7 @@ const adminMethod = (name: keyof AdminController) =>
   ] as const;
 Get('admin')(...adminMethod('admin'));
 UseGuards(TokenGuard, RolesGuard)(...adminMethod('admin'));
+UseInterceptors(TimingInterceptor)(...adminMethod('admin'));
 Get('me')(...adminMethod('me'));
 UseGuards(AuthGuard('header'))(...adminMethod('me'));
 
@@ -208,9 +224,13 @@ describe('nestjs guards', () => {
   const security = async (path: string, headers: Record<string, string> = {}) => {
     const response = await fetch(`${url}${path}`, { headers });
     const profile = await profileOf(response, { storage });
+    const lifecycle = profile.spans
+      .filter((span) => span.category === 'middleware')
+      .map((span) => [span.name, span.status]);
     return {
       status: response.status,
       security: profile.collectors['security'] as SecurityCollector,
+      lifecycle,
     };
   };
 
@@ -244,6 +264,21 @@ describe('nestjs guards', () => {
     const admin = await security('/admin', { 'x-user': 'ada', 'x-roles': 'admin' });
     expect(admin.status).toBe(200);
     expect(admin.security.guards?.map((guard) => guard.decision)).toEqual(['granted', 'granted']);
+  });
+
+  it('puts the guards and the interceptors in the lifecycle of the request', async () => {
+    const admin = await security('/admin', { 'x-user': 'ada', 'x-roles': 'admin' });
+    expect(admin.lifecycle).toEqual([
+      ['guard - TokenGuard', 'unset'],
+      ['guard - RolesGuard', 'unset'],
+      ['interceptor - TimingInterceptor', 'unset'],
+    ]);
+    // A guard that refuses ends the lifecycle: the interceptor does not run.
+    const user = await security('/admin', { 'x-user': 'bob', 'x-roles': 'editor' });
+    expect(user.lifecycle).toEqual([
+      ['guard - TokenGuard', 'unset'],
+      ['guard - RolesGuard', 'error'],
+    ]);
   });
 
   it("names @nestjs/passport's guard after AuthGuard, not after its random class name", async () => {

@@ -1,5 +1,5 @@
 export { frameworkVersion, recordHandlerError, startAdapter } from './adapter.ts';
-export { currentToken, dump, measure, record } from './api.ts';
+export { currentToken, dump, lifecycleStep, measure, record } from './api.ts';
 export { CONFIG_FILES, defineConfig, readConfigFile } from './config-file.ts';
 export type { WatchEventsOptions } from './events.ts';
 export { watchEvents } from './events.ts';

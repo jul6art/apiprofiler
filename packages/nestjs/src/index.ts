@@ -5,6 +5,7 @@ import {
   expressRoutes,
   getRuntime,
   handleNodeRequest,
+  lifecycleStep,
   profileOfRequest,
   recordHandlerError,
   startAdapter,
@@ -23,8 +24,9 @@ import type {
 import { Injectable, Module, RequestMethod } from '@nestjs/common';
 import { APP_INTERCEPTOR } from '@nestjs/core';
 import { GuardsConsumer } from '@nestjs/core/guards/guards-consumer.js';
+import { InterceptorsConsumer } from '@nestjs/core/interceptors/interceptors-consumer.js';
 import type { Observable } from 'rxjs';
-import { catchError, lastValueFrom, throwError } from 'rxjs';
+import { catchError, finalize, isObservable, lastValueFrom, tap, throwError } from 'rxjs';
 
 export type { ProfileOfOptions, ProfilerOptions, ResponseLike } from '@apiprofiler/node';
 export { profileOf } from '@apiprofiler/node';
@@ -159,9 +161,11 @@ function decide(
   guard: CanActivate,
   context: ExecutionContext,
 ): boolean | Promise<boolean> {
-  const name = guardName(guard);
+  const name = providerName(guard);
   const started = runtime.recorder.now();
+  const step = lifecycleStep(`guard - ${name}`);
   const record = (decision: GuardDecision['decision'], error?: unknown): void => {
+    step(decision !== 'granted');
     profile.addGuardDecision({
       name,
       decision,
@@ -204,13 +208,83 @@ function decide(
   );
 }
 
-/** The guard's class; `AuthGuard('jwt')` of @nestjs/passport is a mixin named with a random id. */
-function guardName(guard: CanActivate): string {
-  const name = (guard as { constructor?: { name?: unknown } }).constructor?.name;
-  if (typeof name !== 'string' || name === '' || name === 'Object') return 'guard';
+const WATCHED_INTERCEPTORS = Symbol.for('apiprofiler.nestjs.interceptors');
+
+/**
+ * Wraps Nest's interceptor runner, so that each interceptor of an HTTP route is a step of the
+ * lifecycle, from its call until the stream it returns ends: an interceptor wraps the handler, and
+ * the steps nest. The profiler's own interceptor is left out.
+ */
+function watchInterceptors(): void {
+  const prototype = InterceptorsConsumer.prototype as InterceptorsConsumer & {
+    [WATCHED_INTERCEPTORS]?: true;
+  };
+  if (prototype[WATCHED_INTERCEPTORS]) return;
+  const intercept = prototype.intercept;
+  Object.defineProperty(prototype, WATCHED_INTERCEPTORS, { value: true });
+  prototype.intercept = function intercept$(
+    this: InterceptorsConsumer,
+    interceptors: NestInterceptor[],
+    ...rest: unknown[]
+  ): Promise<unknown> {
+    const type = rest[4];
+    const watched =
+      getRuntime() !== undefined &&
+      (type === undefined || type === 'http') &&
+      interceptors?.length > 0
+        ? interceptors.map((interceptor) =>
+            interceptor instanceof ProfilerInterceptor ? interceptor : timed(interceptor),
+          )
+        : interceptors;
+    return (intercept as (...all: unknown[]) => Promise<unknown>).call(this, watched, ...rest);
+  };
+}
+
+/** An interceptor timed from its call until the stream it returns ends. */
+function timed(interceptor: NestInterceptor): NestInterceptor {
+  const name = providerName(interceptor);
+  return {
+    intercept(context: ExecutionContext, next: CallHandler) {
+      const end = lifecycleStep(`interceptor - ${name}`);
+      let failed = false;
+      const watch = (stream: Observable<unknown>): Observable<unknown> =>
+        stream.pipe(
+          tap({
+            error: () => {
+              failed = true;
+            },
+          }),
+          finalize(() => end(failed)),
+        );
+      let result: Observable<unknown> | Promise<Observable<unknown>>;
+      try {
+        result = interceptor.intercept(context, next);
+      } catch (error) {
+        end(true);
+        throw error;
+      }
+      if (isObservable(result)) return watch(result);
+      return Promise.resolve(result).then(
+        (stream) => (isObservable(stream) ? watch(stream) : stream),
+        (error: unknown) => {
+          end(true);
+          throw error;
+        },
+      );
+    },
+  };
+}
+
+/**
+ * The class of a guard or an interceptor; `AuthGuard('jwt')` of @nestjs/passport is a mixin
+ * named with a random id.
+ */
+function providerName(provider: CanActivate | NestInterceptor): string {
+  const name = (provider as { constructor?: { name?: unknown } }).constructor?.name;
+  if (typeof name !== 'string' || name === '' || name === 'Object') return 'anonymous';
   if (
     /^[\w-]{21}$/.test(name) &&
-    typeof (guard as { getAuthenticateOptions?: unknown }).getAuthenticateOptions === 'function'
+    typeof (provider as { getAuthenticateOptions?: unknown }).getAuthenticateOptions === 'function'
   )
     return 'AuthGuard';
   return name;
@@ -245,7 +319,10 @@ Injectable()(ProfilerMiddleware);
 export class ProfilerModule implements NestModule {
   static forRoot(options: ProfilerOptions = {}): DynamicModule {
     const runtime = startAdapter('nestjs', options);
-    if (runtime !== undefined) watchGuards();
+    if (runtime !== undefined) {
+      watchGuards();
+      watchInterceptors();
+    }
     return {
       module: ProfilerModule,
       global: true,

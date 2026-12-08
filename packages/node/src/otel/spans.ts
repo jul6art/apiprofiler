@@ -54,7 +54,7 @@ export function categoryOf(
 ): SpanCategory {
   const attributes = span.attributes;
   const explicit = text(attributes, CATEGORY_ATTRIBUTE);
-  if (explicit === 'section') return 'section';
+  if (explicit === 'section' || explicit === 'middleware') return explicit;
   const kind = kindOf(span);
   if (kind === 'server') return 'request';
   const system = dbSystem(attributes);

@@ -67,8 +67,8 @@ rendered from a template and an e-mail.
   ```
 
 - **Panels:** those of the Symfony WebProfiler, for JavaScript backends:
-  - request and response, timeline (with the middlewares, hooks and guards of Express, Fastify and
-    NestJS), exceptions, logs (console, pino, winston, bunyan);
+  - request and response, timeline (with the middlewares, hooks, guards and interceptors of
+    Express, Fastify and NestJS), exceptions, logs (console, pino, winston, bunyan);
   - database: PostgreSQL, MySQL, MongoDB and Oracle drivers, with Knex, Prisma, TypeORM, Sequelize,
     Drizzle or Mongoose over them, each query listed once, and N+1, duplicate and slow query
     detection;
