@@ -23,9 +23,16 @@ UI; coding agents read the same profiles through an MCP server.
 
 ## Status
 
-**Not released yet.** The code of the first release is in this repository and works end to end;
-the packages are not on npm yet (the `@apiprofiler` scope only holds placeholders). To see it at
-work, run the demo:
+**0.1.0, the first release.** At the root of a project on Express, Fastify, NestJS, Hono or plain
+`node:http`:
+
+```shell
+npm init @apiprofiler
+```
+
+It installs the command line and the adapter and puts `apiprofiler dev --` in front of the `dev`
+script, showing every change before writing it; `npm run dev` then starts the application under the
+profiler. To see it at work first, run the demo:
 
 ```shell
 git clone https://github.com/jul6art/apiprofiler.git && cd apiprofiler
