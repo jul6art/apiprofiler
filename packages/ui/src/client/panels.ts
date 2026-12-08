@@ -26,7 +26,7 @@ import type {
   ValidationCollector,
   ViewsCollector,
 } from '@apiprofiler/core';
-import { BASE } from './api.ts';
+import { BASE, CAN_EXPLAIN, explainQuery } from './api.ts';
 import { codeBlock } from './code.ts';
 import { chip, copyButton } from './copy.ts';
 import type { Child } from './dom.ts';
@@ -680,7 +680,11 @@ function dbPanel(profile: Profile, db: DbCollector): Child {
             h('th', {}, 'Query'),
           ),
         ),
-        h('tbody', {}, rows.map(queryRow)),
+        h(
+          'tbody',
+          {},
+          rows.map((row) => queryRow(profile.token, row)),
+        ),
       ),
     ),
     h(
@@ -691,13 +695,53 @@ function dbPanel(profile: Profile, db: DbCollector): Child {
   ];
 }
 
-function queryRow(row: QueryRow): HTMLElement {
+function queryRow(token: string, row: QueryRow): HTMLElement {
   const [first] = row.queries;
   if (first === undefined) return h('tr');
   const last = row.queries[row.queries.length - 1] ?? first;
   const group = row.queries.length > 1;
   const time = row.queries.reduce((sum, query) => sum + query.durationMs, 0);
   const actions: Node[] = [];
+  const plan = h('div', { class: 'plan' });
+  if (CAN_EXPLAIN && first.system === 'postgresql') {
+    actions.push(
+      h(
+        'button',
+        {
+          type: 'button',
+          class: 'ghost',
+          title: 'EXPLAIN, without running the query',
+          onclick: async (event: Event) => {
+            const button = event.currentTarget as HTMLButtonElement;
+            button.disabled = true;
+            try {
+              const text = await explainQuery(token, first.id);
+              replaceChildren(
+                plan,
+                codeBlock({
+                  title: 'Plan · EXPLAIN',
+                  variants: [{ label: 'Plan', code: text, language: 'text' }],
+                  copyLabel: 'Copy plan',
+                }),
+              );
+            } catch (error) {
+              replaceChildren(
+                plan,
+                h(
+                  'p',
+                  { class: 'error-text' },
+                  error instanceof Error ? error.message : String(error),
+                ),
+              );
+            } finally {
+              button.disabled = false;
+            }
+          },
+        },
+        'Explain',
+      ),
+    );
+  }
   if (first.params !== undefined && first.params.length > 0) {
     actions.push(
       copyButton(
@@ -759,6 +803,7 @@ function queryRow(row: QueryRow): HTMLElement {
           : h('span', { class: 'muted' }, plural(first.rows, 'row')),
         first.error === undefined ? null : h('span', { class: 'error-text' }, first.error),
       ),
+      plan,
       group
         ? h(
             'details',

@@ -1,9 +1,13 @@
+import { createTokenGenerator, MemoryStorage } from '@apiprofiler/core';
 import { PGlite } from '@electric-sql/pglite';
 import { PGLiteSocketServer } from '@electric-sql/pglite-socket';
 import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { resolveOptions } from '../src/options.ts';
 import { explainPostgres, PgPoolInstrumentation } from '../src/otel/pg-explain.ts';
+import type { Runtime } from '../src/runtime.ts';
+import { start } from '../src/runtime.ts';
+import { handleProfilerRequest } from '../src/server.ts';
 
 let db: PGlite;
 let socket: PGLiteSocketServer;
@@ -62,5 +66,67 @@ describe('the mcp.actions option', () => {
     expect(
       resolveOptions({ mcp: { actions: true } }, { APIPROFILER_MCP_ACTIONS: '0' }).mcpActions,
     ).toBe(false);
+  });
+});
+
+async function body(response: Response | undefined): Promise<Record<string, unknown>> {
+  if (response === undefined) throw new Error('The profiler did not answer');
+  return (await response.json()) as Record<string, unknown>;
+}
+
+describe('the explain route of the database panel', () => {
+  it('explains a query of a profile, when the actions are on', async () => {
+    const storage = new MemoryStorage();
+    const runtime = start({ storage, port: 7414, mcp: { actions: true } }) as Runtime;
+    try {
+      const profile = runtime.recorder.open({ type: 'request' });
+      profile.addQuery({
+        system: 'postgresql',
+        statement: 'SELECT * FROM items WHERE order_id = $1',
+        params: [7],
+        startTime: 0,
+        durationMs: 1,
+      });
+      profile.addQuery({ system: 'mysql', statement: 'SELECT 1', startTime: 0, durationMs: 1 });
+      profile.end();
+      await runtime.recorder.flush();
+      const post = (id: number): Promise<Response | undefined> =>
+        handleProfilerRequest(
+          runtime,
+          new Request(
+            `http://localhost/_profiler/api/profiles/${profile.token}/queries/${id}/explain`,
+            {
+              method: 'POST',
+              headers: { host: 'localhost' },
+            },
+          ),
+        );
+      const explained = await post(1);
+      expect(explained?.status).toBe(200);
+      expect((await body(explained))['plan']).toMatch(/items/);
+      const refused = await post(2);
+      expect(refused?.status).toBe(422);
+      expect((await body(refused))['error']).toMatch(/Only PostgreSQL/);
+    } finally {
+      await runtime.stop();
+    }
+  });
+
+  it('is refused while the actions are off', async () => {
+    const runtime = start({ storage: new MemoryStorage(), port: 7415 }) as Runtime;
+    try {
+      const token = createTokenGenerator()();
+      const response = await handleProfilerRequest(
+        runtime,
+        new Request(`http://localhost/_profiler/api/profiles/${token}/queries/1/explain`, {
+          method: 'POST',
+          headers: { host: 'localhost' },
+        }),
+      );
+      expect(response?.status).toBe(403);
+      expect((await body(response))['error']).toMatch(/mcp.actions/);
+    } finally {
+      await runtime.stop();
+    }
   });
 });

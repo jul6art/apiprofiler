@@ -75,6 +75,19 @@ describe('handleUiRequest', () => {
     expect((await get(`/api/profiles/${written.token}/mails/2`))?.status).toBe(404);
   });
 
+  it('tells the page whether queries can be explained', async () => {
+    expect(await (await get('/'))?.text()).not.toContain('apiprofiler-actions');
+    const request = new Request('http://localhost/_profiler/');
+    const page = await handleUiRequest(request, {
+      storage,
+      basePath: '/_profiler',
+      subPath: '/',
+      ide: 'vscode',
+      mcpActions: { explain: () => undefined },
+    });
+    expect(await page?.text()).toContain('<meta name="apiprofiler-actions" content="explain">');
+  });
+
   it('redirects /latest to the newest profile, or to the list', async () => {
     expect((await get('/latest'))?.headers.get('location')).toBe('/_profiler/');
     await storage.write(profile());

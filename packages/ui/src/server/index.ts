@@ -25,6 +25,8 @@ export interface UiContext {
   readonly subPath: string;
   /** Editor of the links to source files: `vscode`, `cursor`, `webstorm`… or a template. */
   readonly ide: string;
+  /** The action tools the application turned on: with an explainer, queries can be explained. */
+  readonly mcpActions?: { readonly explain?: unknown };
 }
 
 /** A request is being written for this long after its token was created, at most. */
@@ -180,7 +182,7 @@ function page(context: UiContext): Response {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="apiprofiler-base" content="${base}">
-<meta name="apiprofiler-ide" content="${escapeAttribute(context.ide)}">
+<meta name="apiprofiler-ide" content="${escapeAttribute(context.ide)}">${context.mcpActions?.explain === undefined ? '' : '\n<meta name="apiprofiler-actions" content="explain">'}
 <title>apiprofiler</title>
 <link rel="icon" href="${base}/assets/logo.svg" type="image/svg+xml">
 <link rel="stylesheet" href="${base}/assets/app.css">

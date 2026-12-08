@@ -7,6 +7,20 @@ function meta(name: string): string {
 /** Path of the profiler, as the server rendered it into the page. */
 export const BASE: string = meta('apiprofiler-base') || '/_profiler';
 export const IDE: string = meta('apiprofiler-ide') || 'vscode';
+/** The application turned the actions on (`mcp.actions`): queries can be explained. */
+export const CAN_EXPLAIN: boolean = meta('apiprofiler-actions').split(' ').includes('explain');
+
+/** The plan of a recorded query, from the application's database. */
+export async function explainQuery(token: string, queryId: number): Promise<string> {
+  const response = await fetch(`${BASE}/api/profiles/${token}/queries/${queryId}/explain`, {
+    method: 'POST',
+    headers: { accept: 'application/json' },
+  });
+  const body = (await response.json().catch(() => ({}))) as { plan?: string; error?: string };
+  if (!response.ok || body.plan === undefined)
+    throw new Error(body.error ?? `The query could not be explained (${response.status}).`);
+  return body.plan;
+}
 
 export async function listProfiles(params: URLSearchParams): Promise<ProfileHeader[]> {
   const response = await fetch(`${BASE}/api/profiles?${params.toString()}`, {
