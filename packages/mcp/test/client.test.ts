@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -30,6 +31,13 @@ describe('the MCP server over HTTP', () => {
 
   afterAll(async () => {
     await client.close();
+  });
+
+  it("announces its package's version", async () => {
+    const { version } = JSON.parse(
+      readFileSync(new URL('../package.json', import.meta.url), 'utf8'),
+    ) as { version: string };
+    expect(client.getServerVersion()).toMatchObject({ name: 'apiprofiler', version });
   });
 
   it('lists its read-only tools and resources', async () => {

@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import type { ProfileStorage } from '@apiprofiler/core';
 import { ALERT_CODES, FileStorage, isProfileToken, PROFILE_TYPES } from '@apiprofiler/core';
 import type { CallToolResult, ReadResourceResult } from '@modelcontextprotocol/server';
@@ -19,6 +20,13 @@ import {
 } from './tools.ts';
 
 export const SERVER_NAME = 'apiprofiler';
+
+/** The version of this package, which the server announces unless told another. */
+const PACKAGE_VERSION = (
+  JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as {
+    version: string;
+  }
+).version;
 
 const INSTRUCTIONS = `apiprofiler records one profile per request, command or job of the application: its request and response, SQL queries, outgoing HTTP calls, logs, exceptions and timeline.
 Start with get_profile (token "latest", or the X-Debug-Token header of a response), then diagnose for the problems found, then get_panel for details. list_profiles and search find other profiles.
@@ -61,7 +69,7 @@ export interface McpServerOptions {
 export function createProfilerMcpServer(options: McpServerOptions): McpServer {
   const { storage } = options;
   const server = new McpServer(
-    { name: SERVER_NAME, title: 'apiprofiler', version: options.version ?? '0.0.0' },
+    { name: SERVER_NAME, title: 'apiprofiler', version: options.version ?? PACKAGE_VERSION },
     { instructions: INSTRUCTIONS, capabilities: { tools: {}, resources: {} } },
   );
 
