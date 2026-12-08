@@ -1,4 +1,11 @@
-# apiprofiler
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset=".github/assets/logo-dark.svg">
+    <img src=".github/assets/logo.svg" width="96" height="96" alt="apiprofiler logo">
+  </picture>
+</p>
+
+<h1 align="center">apiprofiler</h1>
 
 A per-request profiler for JavaScript backends — in the spirit of the Symfony WebProfiler.
 
