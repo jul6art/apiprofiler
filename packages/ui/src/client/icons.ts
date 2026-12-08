@@ -57,6 +57,7 @@ const PATHS: Readonly<Record<string, readonly string[]>> = {
     'M17 14v7',
     'M14 18l3 3 3-3',
   ],
+  replay: ['M3 12a9 9 0 1 0 3-6.7', 'M3 3v6h6'],
   bell: ['M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9', 'M10.3 21a1.94 1.94 0 0 0 3.4 0'],
   compare: ['M8 3v18', 'M16 3v18', 'M3 8h5', 'M16 16h5', 'M5 6 3 8l2 2', 'M19 14l2 2-2 2'],
   llm: [

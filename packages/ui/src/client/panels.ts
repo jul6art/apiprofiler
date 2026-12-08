@@ -37,7 +37,7 @@ import type {
   ViewsCollector,
   WorkflowCollector,
 } from '@apiprofiler/core';
-import { BASE, CAN_EXPLAIN, explainQuery } from './api.ts';
+import { BASE, CAN_EXPLAIN, CAN_REPLAY, explainQuery, replayProfile } from './api.ts';
 import type { Language } from './code.ts';
 import { codeBlock } from './code.ts';
 import { chip, copyButton } from './copy.ts';
@@ -57,6 +57,7 @@ import {
   runnableSql,
   stackText,
 } from './formats.ts';
+import { icon } from './icons.ts';
 import { renderTimeline } from './timeline.ts';
 import { valueTree } from './tree.ts';
 
@@ -143,7 +144,9 @@ export function panelsOf(profile: Profile): Panel[] {
       icon: 'request',
       empty: request === undefined,
       render: () =>
-        request === undefined ? none('No request data in this profile.') : requestPanel(request),
+        request === undefined
+          ? none('No request data in this profile.')
+          : requestPanel(request, profile.token),
     },
     {
       id: 'performance',
@@ -680,11 +683,64 @@ function cell(value: unknown, format: PanelColumn['format']): Child {
   return String(value);
 }
 
-function requestPanel(request: RequestCollector): Child {
+/** Sends the request again, then links to the new profile and to the comparison of the two. */
+function replayButton(token: string): HTMLElement {
+  const outcome = h('span', { class: 'replay-outcome' });
+  const button = h(
+    'button',
+    {
+      type: 'button',
+      class: 'ghost',
+      title: 'Send this request again, without its cookies and authorization',
+      onclick: async () => {
+        button.disabled = true;
+        replaceChildren(outcome, 'Sending…');
+        try {
+          const replayed = await replayProfile(token);
+          replaceChildren(
+            outcome,
+            h('span', { class: statusClass(replayed.status) }, String(replayed.status)),
+            ` in ${duration(replayed.durationMs)}`,
+            replayed.leftOut.length === 0 ? '' : ` (sent without ${replayed.leftOut.join(', ')})`,
+            replayed.token === undefined
+              ? ''
+              : [
+                  ' · ',
+                  h('a', { href: `${BASE}/${replayed.token}` }, 'its profile'),
+                  ' · ',
+                  h(
+                    'a',
+                    { href: `${BASE}/compare?base=${token}&head=${replayed.token}` },
+                    'compare with this one',
+                  ),
+                ],
+          );
+        } catch (error) {
+          replaceChildren(
+            outcome,
+            h(
+              'span',
+              { class: 'error-text' },
+              error instanceof Error ? error.message : String(error),
+            ),
+          );
+        } finally {
+          button.disabled = false;
+        }
+      },
+    },
+    icon('replay', 14),
+    'Replay',
+  ) as HTMLButtonElement;
+  return h('p', { class: 'replay' }, button, outcome);
+}
+
+function requestPanel(request: RequestCollector, token: string): Child {
   const response = request.response;
   return [
     section(
       'Replay this request',
+      CAN_REPLAY ? replayButton(token) : null,
       codeBlock({
         title: 'Shell',
         variants: [

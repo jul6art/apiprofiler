@@ -28,7 +28,7 @@ export interface UiContext {
   /** Editor of the links to source files: `vscode`, `cursor`, `webstorm`… or a template. */
   readonly ide: string;
   /** The action tools the application turned on: with an explainer, queries can be explained. */
-  readonly mcpActions?: { readonly explain?: unknown };
+  readonly mcpActions?: { readonly explain?: unknown; readonly replay?: boolean };
 }
 
 /** A request is being written for this long after its token was created, at most. */
@@ -142,6 +142,17 @@ export async function handleUiRequest(
   return undefined;
 }
 
+/** The actions the application turned on, for the buttons of the page. */
+function actionsMeta(context: UiContext): string {
+  const actions = [
+    context.mcpActions?.explain === undefined ? '' : 'explain',
+    context.mcpActions?.replay === true ? 'replay' : '',
+  ].filter((action) => action !== '');
+  return actions.length === 0
+    ? ''
+    : `\n<meta name="apiprofiler-actions" content="${actions.join(' ')}">`;
+}
+
 /** The header of a profile, as the list gives it. */
 function headerOf(profile: Profile): Record<string, unknown> {
   const { token, type, startedAt, durationMs, parentToken, summary, app } = profile;
@@ -203,7 +214,7 @@ function page(context: UiContext): Response {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="apiprofiler-base" content="${base}">
-<meta name="apiprofiler-ide" content="${escapeAttribute(context.ide)}">${context.mcpActions?.explain === undefined ? '' : '\n<meta name="apiprofiler-actions" content="explain">'}
+<meta name="apiprofiler-ide" content="${escapeAttribute(context.ide)}">${actionsMeta(context)}
 <title>apiprofiler</title>
 <link rel="icon" href="${base}/assets/logo.svg" type="image/svg+xml">
 <link rel="stylesheet" href="${base}/assets/app.css">

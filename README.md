@@ -146,7 +146,8 @@ rendered from a template and an e-mail.
   `mcp: { actions: true }` option (or `APIPROFILER_MCP_ACTIONS=1`): `replay_request` sends a
   recorded request again, without its cookies and authorization, and `explain_query` asks
   PostgreSQL for a query's plan, through the application's `pg.Pool`, without running it; the
-  database panel then has an Explain button too.
+  database panel then has an Explain button too, and the request panel a Replay button, which
+  links to the new profile and to the comparison of the two.
 - **Already on OpenTelemetry?** When the project depends on an OpenTelemetry SDK (or Sentry, built
   on one), the profiler joins the application's tracer provider instead of registering its own: the
   application's exporters keep every span. `APIPROFILER_OTEL=own|attach|off` overrides the choice.

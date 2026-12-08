@@ -9,6 +9,33 @@ export const BASE: string = meta('apiprofiler-base') || '/_profiler';
 export const IDE: string = meta('apiprofiler-ide') || 'vscode';
 /** The application turned the actions on (`mcp.actions`): queries can be explained. */
 export const CAN_EXPLAIN: boolean = meta('apiprofiler-actions').split(' ').includes('explain');
+/** The application turned the actions on: requests can be replayed. */
+export const CAN_REPLAY: boolean = meta('apiprofiler-actions').split(' ').includes('replay');
+
+/** Sends a recorded request again, without its cookies and authorization; its new profile. */
+export async function replayProfile(
+  token: string,
+): Promise<{ token?: string; status: number; durationMs: number; leftOut: string[] }> {
+  const response = await fetch(`${BASE}/api/profiles/${token}/replay`, {
+    method: 'POST',
+    headers: { accept: 'application/json' },
+  });
+  const body = (await response.json().catch(() => ({}))) as {
+    token?: string;
+    status?: number;
+    durationMs?: number;
+    leftOut?: string[];
+    error?: string;
+  };
+  if (!response.ok || body.status === undefined)
+    throw new Error(body.error ?? `The request could not be replayed (${response.status}).`);
+  return {
+    ...(body.token === undefined ? {} : { token: body.token }),
+    status: body.status,
+    durationMs: body.durationMs ?? 0,
+    leftOut: body.leftOut ?? [],
+  };
+}
 
 /** The plan of a recorded query, from the application's database. */
 export async function explainQuery(token: string, queryId: number): Promise<string> {

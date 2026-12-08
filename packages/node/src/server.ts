@@ -7,7 +7,7 @@ import type { ReadableStream as NodeReadableStream } from 'node:stream/web';
 import type { ProfileStorage } from '@apiprofiler/core';
 import { isAllowedRequest } from '@apiprofiler/core';
 import type { McpActions } from '@apiprofiler/mcp';
-import { explainQuery, mcpFetchHandler } from '@apiprofiler/mcp';
+import { explainQuery, mcpFetchHandler, replayRequest } from '@apiprofiler/mcp';
 import { handleUiRequest } from '@apiprofiler/ui';
 import { pathOf } from './options.ts';
 import type { Runtime } from './runtime.ts';
@@ -60,7 +60,26 @@ const handleExplainRequest: ProfilerHandler = async (request, context) => {
     : json({ plan: answer.data['plan'] });
 };
 
-const handlers: ProfilerHandler[] = [handleMcpRequest, handleExplainRequest, handleUiRequest];
+/**
+ * Replays a recorded request from the request panel, when the application turned the actions on:
+ * as replay_request does, without its cookies and authorization, to the local application only.
+ */
+const handleReplayRequest: ProfilerHandler = async (request, context) => {
+  const match = /^\/api\/profiles\/([0-9a-z]{14})\/replay$/.exec(context.subPath);
+  if (match === null || request.method !== 'POST') return undefined;
+  const actions = context.mcpActions;
+  if (actions?.replay !== true)
+    return json({ error: 'Turn the actions on (the mcp.actions option) to replay requests.' }, 403);
+  const answer = await replayRequest(context.storage, actions, { token: match[1] as string });
+  return answer.isError === true ? json({ error: answer.message }, 422) : json(answer.data);
+};
+
+const handlers: ProfilerHandler[] = [
+  handleMcpRequest,
+  handleExplainRequest,
+  handleReplayRequest,
+  handleUiRequest,
+];
 
 /** Adds a handler of the profiler's routes; the UI and the MCP server register theirs. */
 export function registerHandler(handler: ProfilerHandler): void {
