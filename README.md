@@ -23,13 +23,23 @@ UI; coding agents read the same profiles through an MCP server.
 
 ## Status
 
-**Work in progress: there is nothing to install yet.** The npm scope `@apiprofiler` is reserved for this
-project, and the first release is being built. Star or watch the repository to follow it.
+**Not released yet.** The code of the first release is in this repository and works end to end;
+the packages are not on npm yet (the `@apiprofiler` scope only holds placeholders). To see it at
+work, run the demo:
 
-## What it will do
+```shell
+git clone https://github.com/jul6art/apiprofiler.git && cd apiprofiler
+npm ci
+npm run demo
+```
 
-- **Frameworks:** Express 4 and 5, Fastify 5, NestJS 10 and 11, Hono 4, plus a generic mode for any
-  server built on `node:http`.
+Then open <http://localhost:3000> and <http://localhost:3000/_profiler>: a small shop on Express
+and an in-memory Postgres, with an N+1, an outgoing call, an error and a blocked event loop.
+
+## What it does
+
+- **Frameworks:** Express 4 and 5, Fastify 5, NestJS 10 to 12, Hono 4.8 and later, plus a generic mode
+  for any server built on `node:http`.
 - **Collection:** automatic, through OpenTelemetry instrumentations and Node.js diagnostics channels —
   no database client to wrap, no middleware to write for each library.
 - **Install:** one command, which detects the framework and shows every change before writing it:
@@ -48,31 +58,44 @@ project, and the first release is being built. Star or watch the repository to f
   ```
 
 - **Panels:** request and response, timeline, exceptions, logs, outgoing HTTP, database (with N+1,
-  duplicate and slow query detection), `dump()` and configuration first; routing, lifecycle, security,
-  validation, views, cache, queues and e-mails next.
-- **For coding agents:** an MCP server, over HTTP and stdio, reads the same profiles — even when the
-  application has stopped or just crashed. An agent changes the code, calls the API, reads the
-  `X-Debug-Token` header, then asks for the profile and a deterministic diagnosis.
+  duplicate and slow query detection), `dump()` and configuration; routing, lifecycle, security,
+  validation, views, cache, queues and e-mails come next. Every piece of code has its Copy button:
+  queries with their values, the request as cURL, logs, stacks, and an error as Markdown for an agent.
+- **For coding agents:** an MCP server, over HTTP (`/_profiler/mcp`) and stdio (`npx apiprofiler mcp`),
+  reads the same profiles — even when the application has stopped or just crashed. An agent changes
+  the code, calls the API, reads the `X-Debug-Token` header, then asks for the profile
+  (`get_profile`) and a deterministic diagnosis (`diagnose`).
 - **Local only:** a development tool. Profiles stay in `.apiprofiler/` on your machine, secrets are
   masked before anything is written, and nothing is sent anywhere.
 
 ## Packages
 
-| Package                                                | Role                                                                        | Status        |
-| ------------------------------------------------------ | --------------------------------------------------------------------------- | ------------- |
-| `@apiprofiler/core`                                    | Profile model, recorder, collectors, masking, file storage                  | in progress   |
-| `@apiprofiler/node`                                    | Preload: OpenTelemetry instrumentations, diagnostics channels, generic mode | planned       |
-| `@apiprofiler/express`, `/fastify`, `/nestjs`, `/hono` | Framework adapters                                                          | planned       |
-| `@apiprofiler/ui`                                      | Web UI and toolbar, precompiled, served locally                             | planned       |
-| `@apiprofiler/mcp`                                     | MCP server, over HTTP and stdio                                             | planned       |
-| `@apiprofiler/vite`                                    | Toolbar for frontends served by Vite                                        | planned       |
-| `@apiprofiler/cli`                                     | The `apiprofiler` command: `init`, `dev`, `open`, `mcp`, `run`              | name reserved |
-| `@apiprofiler/create`                                  | `npm init @apiprofiler`                                                     | name reserved |
+| Package                                                | Role                                                                        | Status  |
+| ------------------------------------------------------ | --------------------------------------------------------------------------- | ------- |
+| `@apiprofiler/core`                                    | Profile model, recorder, detections, masking, file storage                  | built   |
+| `@apiprofiler/node`                                    | Preload: OpenTelemetry instrumentations, diagnostics channels, generic mode | built   |
+| `@apiprofiler/express`, `/fastify`, `/nestjs`, `/hono` | Framework adapters, all passing one test suite                              | built   |
+| `@apiprofiler/ui`                                      | Web UI, precompiled, served locally                                         | built   |
+| `@apiprofiler/mcp`                                     | MCP server, over HTTP and stdio                                             | built   |
+| `@apiprofiler/cli`                                     | The `apiprofiler` command: `init`, `dev`, `mcp`                             | built   |
+| `@apiprofiler/create`                                  | `npm init @apiprofiler`                                                     | built   |
+| `@apiprofiler/vite`                                    | Toolbar for frontends served by Vite                                        | planned |
+
+Next: the toolbar injected in HTML pages, the routing, lifecycle and security panels, and
+`apiprofiler run` for commands.
 
 ## Requirements
 
 - **Node.js 22.15 or later** (the floor set by `@fastify/otel`). Bun and Deno are not covered by the
   first release.
+
+## Performance
+
+`npm run bench` measures the latency the profiler adds to the demo's requests. Their requests take
+under a millisecond (the database is in memory), and the full profiler adds 0.15 to 0.3 ms to each,
+mostly in the OpenTelemetry instrumentations: far over the 5 % the project aims at, on requests that
+short. On a 20 ms request, 0.3 ms would be 1.5 %. Nothing is written to disk before the response is
+sent.
 
 ## How it compares
 
