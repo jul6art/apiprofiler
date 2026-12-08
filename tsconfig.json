@@ -34,6 +34,12 @@
     },
     {
       "path": "packages/nestjs/test"
+    },
+    {
+      "path": "packages/hono"
+    },
+    {
+      "path": "packages/hono/test"
     }
   ]
 }
