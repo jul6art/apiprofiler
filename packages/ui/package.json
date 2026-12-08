@@ -29,7 +29,8 @@
   },
   "files": [
     "dist",
-    "assets"
+    "assets",
+    "!dist/**/*.tsbuildinfo"
   ],
   "engines": {
     "node": ">=22.15.0"
