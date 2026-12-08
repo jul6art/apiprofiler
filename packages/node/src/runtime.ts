@@ -53,6 +53,8 @@ export class Runtime {
   /** Address of the local profiler server, once it listens. */
   localServer: { readonly port: number } | undefined;
   framework: { name: string; version: string } | undefined;
+  /** The profile of the whole process, under `apiprofiler run`. */
+  commandProfile: ActiveProfile | undefined;
   /** The application's route table, when its adapter can read it. */
   routes: (() => readonly RouteEntry[]) | undefined;
   spans: SpanHooks | undefined;
@@ -105,7 +107,29 @@ export class Runtime {
     const fromSpan = this.spans?.activeProfile();
     if (fromSpan !== undefined && fromSpan.state !== 'closed') return fromSpan;
     const stored = this.context.getStore();
-    return stored !== undefined && stored.state !== 'closed' ? stored : undefined;
+    if (stored !== undefined && stored.state !== 'closed') return stored;
+    const command = this.commandProfile;
+    return command !== undefined && command.state !== 'closed' ? command : undefined;
+  }
+
+  /**
+   * Profiles the whole process as one command (`apiprofiler run`): what happens outside a
+   * request goes to it, and it is written when the process exits, with its exit code.
+   */
+  startCommand(name: string): ActiveProfile {
+    const profile = this.recorder.open({ type: 'command', name });
+    profile.framework = this.framework;
+    this.commandProfile = profile;
+    process.once('exit', (code) => {
+      try {
+        profile.exitCode = code;
+        profile.finalizeNow();
+        this.recorder.finishAllSync();
+      } catch (error) {
+        this.reportError(error);
+      }
+    });
+    return profile;
   }
 
   /** Whether a file is code of the profiler itself: `<package>/dist` or `<package>/src`. */

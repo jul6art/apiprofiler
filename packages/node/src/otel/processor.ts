@@ -166,7 +166,7 @@ export class ProfileSpanProcessor implements SpanProcessor {
       if (parentEntry.profile.state !== 'closed')
         return { profile: parentEntry.profile, owns: false };
     }
-    const current = runtime.context.getStore();
+    const current = runtime.context.getStore() ?? runtime.commandProfile;
     if (current !== undefined && current.state !== 'closed')
       return { profile: current, owns: false };
     return undefined;

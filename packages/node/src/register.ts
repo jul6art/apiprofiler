@@ -10,6 +10,9 @@ import { installBridge } from './otel/bridge.ts';
 import { start } from './runtime.ts';
 
 const runtime = start();
+// apiprofiler run: the whole process is one command profile.
+const command = process.env['APIPROFILER_RUN'];
+if (runtime !== undefined && command !== undefined && command !== '') runtime.startCommand(command);
 
 if (runtime !== undefined) {
   const mode = otelMode(runtime);
