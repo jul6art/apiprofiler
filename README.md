@@ -76,7 +76,8 @@ rendered from a template and an e-mail.
   - database: PostgreSQL, MySQL, MongoDB and Oracle drivers, with Knex, Prisma, TypeORM, Sequelize,
     Drizzle or Mongoose over them, each query listed once, and N+1, duplicate and slow query
     detection;
-  - outgoing HTTP, `dump()`, routing (the matched route and the whole table), security (the user,
+  - outgoing HTTP, with an alert for an endpoint called once per item of a list and for the same
+    GET sent twice; `dump()`, routing (the matched route and the whole table), security (the user,
     their roles, the passport strategies tried and the decision of each NestJS guard),
     configuration;
   - when the request has some: cache calls with their hits and misses (ioredis, node-redis,

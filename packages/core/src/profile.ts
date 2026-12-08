@@ -23,6 +23,8 @@ export type AlertCode =
   | 'duplicate-query'
   | 'slow-query'
   | 'resolver-loop'
+  | 'http-loop'
+  | 'duplicate-http-call'
   | 'llm-duplicate'
   | 'llm-loop'
   | 'missing-translation'
@@ -40,6 +42,8 @@ export const ALERT_CODES: readonly AlertCode[] = [
   'duplicate-query',
   'slow-query',
   'resolver-loop',
+  'http-loop',
+  'duplicate-http-call',
   'llm-duplicate',
   'llm-loop',
   'missing-translation',

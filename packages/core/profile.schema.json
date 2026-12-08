@@ -47,6 +47,8 @@
         "duplicate-query",
         "slow-query",
         "resolver-loop",
+        "http-loop",
+        "duplicate-http-call",
         "llm-duplicate",
         "llm-loop",
         "missing-translation",

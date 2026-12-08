@@ -1453,6 +1453,9 @@ export class ActiveProfile {
           ? {}
           : { graphql: collectors['graphql'] as GraphqlCollector }),
         ...(collectors['llm'] === undefined ? {} : { llm: collectors['llm'] as LlmCollector }),
+        ...(collectors['httpClient'] === undefined
+          ? {}
+          : { httpClient: collectors['httpClient'] as HttpClientCollector }),
         ...(collectors['translation'] === undefined
           ? {}
           : { translation: collectors['translation'] as TranslationCollector }),

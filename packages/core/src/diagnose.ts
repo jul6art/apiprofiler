@@ -3,6 +3,8 @@ import type {
   ExceptionCollector,
   GraphqlCollector,
   GraphqlResolver,
+  HttpCallRecord,
+  HttpClientCollector,
   LlmCall,
   LlmCollector,
   LogsCollector,
@@ -45,6 +47,7 @@ export interface DiagnoseInput {
   readonly db?: DbCollector | undefined;
   readonly graphql?: GraphqlCollector | undefined;
   readonly llm?: LlmCollector | undefined;
+  readonly httpClient?: HttpClientCollector | undefined;
   readonly translation?: TranslationCollector | undefined;
   readonly migrations?: MigrationsCollector | undefined;
   readonly logs?: LogsCollector | undefined;
@@ -73,6 +76,11 @@ export function diagnose(
   alerts.push(...detectDuplicates(queries));
   alerts.push(...detectSlowQueries(queries, thresholds));
   alerts.push(...detectResolverLoops(input.graphql?.resolvers ?? [], thresholds));
+  // A call to a language model has alerts of its own.
+  const llmUrls = new Set((input.llm?.calls ?? []).map((call) => call.url));
+  const calls = (input.httpClient?.calls ?? []).filter((call) => !llmUrls.has(call.url));
+  alerts.push(...detectHttpLoops(calls, thresholds));
+  alerts.push(...detectDuplicateCalls(calls));
   alerts.push(...detectLlmDuplicates(input.llm?.calls ?? []));
   alerts.push(...detectLlmLoops(input.llm?.calls ?? [], thresholds));
   for (const source of input.migrations?.sources ?? []) {
@@ -256,6 +264,76 @@ function detectResolverLoops(
         totalMs,
         paths: group.slice(0, MAX_EVIDENCE_ITEMS).map((resolver) => resolver.path),
       },
+    });
+  }
+  return alerts;
+}
+
+/** A segment of a path that names one item: a number, a UUID, a long hash or token. */
+const ID_SEGMENT =
+  /^(?:\d+|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|(?=[^/]*\d)[A-Za-z0-9_-]{16,})$/i;
+
+/** A call's method and URL, its query left out and the ids of its path as `{id}`. */
+export function callPattern(method: string, url: string): string {
+  const [base = url] = url.split(/[?#]/);
+  const match = /^([a-z][a-z0-9+.-]*:\/\/[^/]+)?(.*)$/i.exec(base);
+  const origin = match?.[1] ?? '';
+  const path = (match?.[2] ?? base)
+    .split('/')
+    .map((segment) => (ID_SEGMENT.test(segment) ? '{id}' : segment))
+    .join('/');
+  return `${method.toUpperCase()} ${origin}${path}`;
+}
+
+/** The same endpoint called once per item of a list: the N+1 of outgoing calls. */
+function detectHttpLoops(calls: readonly HttpCallRecord[], thresholds: Thresholds): Alert[] {
+  const groups = new Map<string, HttpCallRecord[]>();
+  for (const call of calls) {
+    const pattern = callPattern(call.method, call.url);
+    const group = groups.get(pattern);
+    if (group === undefined) groups.set(pattern, [call]);
+    else group.push(call);
+  }
+  const alerts: Alert[] = [];
+  for (const [pattern, group] of groups) {
+    // The same URL each time is a duplicate, not a loop over items.
+    if (group.length < thresholds.nPlusOne || new Set(group.map((call) => call.url)).size < 2)
+      continue;
+    const totalMs = group.reduce((sum, call) => sum + call.durationMs, 0);
+    alerts.push({
+      code: 'http-loop',
+      severity: 'warning',
+      message: `${group.length} calls to ${pattern} (${round(totalMs)} ms in all): a loop over a list, where one call for the whole list would do.`,
+      evidence: {
+        pattern,
+        count: group.length,
+        totalMs: round(totalMs),
+        urls: group.slice(0, MAX_EVIDENCE_ITEMS).map((call) => call.url),
+      },
+    });
+  }
+  return alerts;
+}
+
+/** The same GET sent more than once: its first answer could be reused. */
+function detectDuplicateCalls(calls: readonly HttpCallRecord[]): Alert[] {
+  const counts = new Map<string, HttpCallRecord[]>();
+  for (const call of calls) {
+    if (call.method.toUpperCase() !== 'GET' && call.method.toUpperCase() !== 'HEAD') continue;
+    const key = `${call.method.toUpperCase()} ${call.url}`;
+    const group = counts.get(key);
+    if (group === undefined) counts.set(key, [call]);
+    else group.push(call);
+  }
+  const alerts: Alert[] = [];
+  for (const [call, group] of counts) {
+    if (group.length < 2) continue;
+    const totalMs = group.reduce((sum, item) => sum + item.durationMs, 0);
+    alerts.push({
+      code: 'duplicate-http-call',
+      severity: 'warning',
+      message: `${call} was called ${group.length} times (${round(totalMs)} ms in all): the first answer could be reused.`,
+      evidence: { call, count: group.length, totalMs: round(totalMs) },
     });
   }
   return alerts;

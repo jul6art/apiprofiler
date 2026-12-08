@@ -364,6 +364,7 @@ function relations(profile: Profile, children: readonly ProfileHeader[]): Child 
 function panelOfAlert(code: string): string | undefined {
   if (code === 'n+1' || code === 'duplicate-query' || code === 'slow-query') return 'db';
   if (code === 'resolver-loop') return 'graphql';
+  if (code === 'http-loop' || code === 'duplicate-http-call') return 'http-client';
   if (code === 'llm-duplicate' || code === 'llm-loop') return 'llm';
   if (code === 'missing-translation') return 'translation';
   if (code === 'pending-migrations') return 'migrations';

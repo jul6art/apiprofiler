@@ -225,7 +225,7 @@ function blocks(header: ProfileHeader): Child {
       ? null
       : link(
           'http-client',
-          '',
+          alerts.has('http-loop') || alerts.has('duplicate-http-call') ? 'tone-warn' : '',
           icon('http', 14),
           h('b', {}, String(counts.httpCalls)),
           ' outgoing',
