@@ -14,6 +14,7 @@ import type {
   Profile,
   QueryRecord,
   RequestCollector,
+  RoutingCollector,
 } from '@apiprofiler/core';
 import { BASE } from './api.ts';
 import { codeBlock } from './code.ts';
@@ -56,6 +57,7 @@ const BUILT_IN = new Set([
   'httpClient',
   'dump',
   'config',
+  'routing',
 ]);
 
 /** The panels of a profile, in the order of the Symfony profiler, then the custom ones. */
@@ -69,6 +71,7 @@ export function panelsOf(profile: Profile): Panel[] {
   const httpClient = collectors['httpClient'] as HttpClientCollector | undefined;
   const dump = collectors['dump'] as DumpCollector | undefined;
   const config = collectors['config'] as ConfigCollector | undefined;
+  const routing = collectors['routing'] as RoutingCollector | undefined;
   const counts = profile.summary.counts;
   const errors = exception?.errors ?? [];
   const entries = logs?.entries ?? [];
@@ -171,6 +174,19 @@ export function panelsOf(profile: Profile): Panel[] {
                 h('div', { class: 'card-body' }, valueTree(entry.value)),
               ),
             ),
+    },
+    {
+      id: 'routing',
+      title: 'Routing',
+      icon: 'routing',
+      ...(routing === undefined ? {} : { badge: String(routing.routes.length) }),
+      empty: routing === undefined,
+      render: () =>
+        routing === undefined
+          ? none(
+              'The adapter of this application does not read its route table (Hono), or there is none.',
+            )
+          : routingPanel(routing),
     },
     {
       id: 'config',
@@ -680,6 +696,98 @@ function httpPanel(httpClient: HttpClientCollector): Child {
       ),
     ),
   );
+}
+
+function routingPanel(routing: RoutingCollector): Child {
+  const rows = h('tbody');
+  const filter = h('input', {
+    type: 'search',
+    placeholder: 'Filter routes…',
+    'aria-label': 'Filter routes',
+    class: 'filter-input',
+  });
+  const draw = (): void => {
+    const text = filter.value.trim().toLowerCase();
+    const matching = routing.routes.filter(
+      (route) =>
+        text === '' ||
+        `${route.method} ${route.path} ${route.handler}`.toLowerCase().includes(text),
+    );
+    replaceChildren(
+      rows,
+      matching.map((route) =>
+        h(
+          'tr',
+          { class: route.path === routing.route ? 'is-matched' : undefined },
+          h('td', { class: 'method' }, route.method),
+          h('td', {}, h('code', {}, route.path)),
+          h('td', {}, h('code', {}, route.handler)),
+          h(
+            'td',
+            { class: 'kv-copy' },
+            copyButton(() => route.path, {
+              label: `Copy ${route.path}`,
+              iconOnly: true,
+              className: 'reveal',
+            }),
+          ),
+        ),
+      ),
+    );
+  };
+  filter.addEventListener('input', draw);
+  draw();
+  return [
+    routing.route === undefined
+      ? null
+      : section(
+          'Matched route',
+          keyValues(
+            [
+              ['Route', routing.route],
+              ['Handler', routing.handler ?? '–'],
+              ...Object.entries(routing.params ?? {}).map(
+                ([name, value]) => [`:${name}`, value] as [string, Child],
+              ),
+            ],
+            true,
+          ),
+        ),
+    section(
+      `Route table (${routing.routes.length})`,
+      h(
+        'div',
+        { class: 'toolbar' },
+        filter,
+        h('span', { class: 'spacer' }),
+        copyButton(
+          () =>
+            routing.routes
+              .map((route) => `${route.method} ${route.path} ${route.handler}`)
+              .join('\n'),
+          { label: 'Copy the table' },
+        ),
+      ),
+      h(
+        'div',
+        { class: 'table-box' },
+        h(
+          'table',
+          { class: 'data routes' },
+          h(
+            'thead',
+            {},
+            h(
+              'tr',
+              {},
+              ['Method', 'Path', 'Handler', ''].map((column) => h('th', {}, column)),
+            ),
+          ),
+          rows,
+        ),
+      ),
+    ),
+  ];
 }
 
 function configPanel(profile: Profile, config: ConfigCollector): Child {

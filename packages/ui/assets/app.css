@@ -1481,3 +1481,18 @@ table {
   font-size: 13px;
   color: var(--muted);
 }
+
+.filter-input {
+  height: 30px;
+  width: 16rem;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--paper);
+}
+.routes tr.is-matched > td {
+  background: var(--hover);
+}
+.routes tr.is-matched > td:first-child {
+  box-shadow: inset 3px 0 0 var(--accent);
+}
