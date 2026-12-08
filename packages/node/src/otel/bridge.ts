@@ -13,10 +13,12 @@ import { GraphQLInstrumentation } from '@opentelemetry/instrumentation-graphql';
 import { HttpInstrumentation } from '@opentelemetry/instrumentation-http';
 import { IORedisInstrumentation } from '@opentelemetry/instrumentation-ioredis';
 import { KafkaJsInstrumentation } from '@opentelemetry/instrumentation-kafkajs';
+import { KnexInstrumentation } from '@opentelemetry/instrumentation-knex';
 import { MemcachedInstrumentation } from '@opentelemetry/instrumentation-memcached';
 import { MongoDBInstrumentation } from '@opentelemetry/instrumentation-mongodb';
 import { MySQL2Instrumentation } from '@opentelemetry/instrumentation-mysql2';
 import { NestInstrumentation } from '@opentelemetry/instrumentation-nestjs-core';
+import { OracleInstrumentation } from '@opentelemetry/instrumentation-oracledb';
 import { PgInstrumentation } from '@opentelemetry/instrumentation-pg';
 import { PinoInstrumentation } from '@opentelemetry/instrumentation-pino';
 import { RedisInstrumentation } from '@opentelemetry/instrumentation-redis';
@@ -24,6 +26,7 @@ import { UndiciInstrumentation } from '@opentelemetry/instrumentation-undici';
 import { WinstonInstrumentation } from '@opentelemetry/instrumentation-winston';
 import { LoggerProvider } from '@opentelemetry/sdk-logs';
 import { TracerProvider } from '@opentelemetry/sdk-trace';
+import { PrismaInstrumentation } from '@prisma/instrumentation';
 import { isIgnored } from '../options.ts';
 import type { Runtime } from '../runtime.ts';
 import { useProcessor, warnOnForeignProvider } from './attach.ts';
@@ -102,6 +105,11 @@ function instrumentations(runtime: Runtime): Instrumentation[] {
     new PgPoolInstrumentation(),
     new MySQL2Instrumentation(),
     new MongoDBInstrumentation(),
+    new OracleInstrumentation(),
+    // ORMs over a driver: their spans wrap the driver's, which the database panel keeps.
+    new KnexInstrumentation(),
+    // Prisma 6 runs its queries in its engine, seen only here; Prisma 7 goes through a driver.
+    new PrismaInstrumentation() as unknown as Instrumentation,
     // Cache stores and message brokers: the cache and messages panels.
     // GraphQL.js 14 to 16; version 17 publishes on tracing channels, read without the preload.
     new GraphQLInstrumentation({ ignoreTrivialResolveSpans: true, mergeItems: false }),

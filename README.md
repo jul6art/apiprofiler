@@ -67,7 +67,8 @@ rendered from a template and an e-mail.
 
 - **Panels:** request and response, timeline (with the middlewares, hooks and guards of Express,
   Fastify and NestJS), exceptions, logs (console, pino, winston, bunyan), outgoing HTTP, database
-  (with N+1, duplicate and slow query detection), `dump()`, routing (the matched route and the whole
+  (PostgreSQL, MySQL, MongoDB and Oracle drivers, with Knex, Prisma, TypeORM, Sequelize, Drizzle or
+  Mongoose over them, each query listed once; with N+1, duplicate and slow query detection), `dump()`, routing (the matched route and the whole
   table), security (the user and their roles) and configuration. Then, when the request has some:
   cache calls with their hits and misses (Redis through ioredis or node-redis, memcached,
   cache-manager, which NestJS's cache module uses), messages sent (RabbitMQ through amqplib, Kafka

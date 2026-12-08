@@ -37,6 +37,14 @@ interface Entry {
   readonly origin?: CodeLocation;
   /** The span opened its profile and closes it when it ends. */
   readonly owns?: boolean;
+  readonly parentId?: string;
+  /** A query of the database panel. */
+  readonly query?: boolean;
+  /**
+   * A query span runs inside this one: an ORM's span over its driver's (Knex, Prisma on a driver
+   * adapter). The same query is seen twice: the panel keeps the driver's, with its parameters.
+   */
+  wrapsQuery?: boolean;
   open: boolean;
 }
 
@@ -81,15 +89,29 @@ export class ProfileSpanProcessor implements SpanProcessor {
       const spanId = span.spanContext().spanId;
       const profile = this.#profileFor(span);
       if (profile === undefined) return;
+      const parentId = parentSpanId(span);
+      const query = profile.profile !== null && categoryOf(span) === 'db';
+      let origin =
+        profile.profile !== null && dbSystem(span.attributes) !== undefined
+          ? callSite(this.#runtime, this.onStart)
+          : undefined;
+      if (query) {
+        const outer = this.#outerQuery(parentId);
+        if (outer !== undefined) {
+          outer.wrapsQuery = true;
+          // The driver runs after an await: the ORM's span knows where the application called.
+          origin ??= outer.origin;
+        }
+      }
       const entry: Entry = {
         profile: profile.profile,
         name: span.name,
         start: this.#runtime.recorder.now(),
         open: true,
         ...(profile.owns ? { owns: true } : {}),
-        ...(profile.profile !== null && dbSystem(span.attributes) !== undefined
-          ? originEntry(callSite(this.#runtime, this.onStart))
-          : {}),
+        ...(parentId === undefined ? {} : { parentId }),
+        ...(query ? { query: true } : {}),
+        ...originEntry(origin),
       };
       this.#spans.set(spanId, entry);
       entry.profile?.spanStarted();
@@ -199,7 +221,7 @@ export class ProfileSpanProcessor implements SpanProcessor {
 
     if (scopeName(span) === GRAPHQL_SCOPE) this.#recordGraphql(profile, span, entry, error);
 
-    if (category === 'db') {
+    if (category === 'db' && entry.wrapsQuery !== true) {
       const statement = text(attributes, 'db.query.text', 'db.statement') ?? span.name;
       const values = attributes['db.postgresql.values'];
       const operation = text(attributes, 'db.operation.name', 'db.operation');
@@ -328,6 +350,18 @@ export class ProfileSpanProcessor implements SpanProcessor {
         ...(failed && error !== undefined ? { error } : {}),
       });
     }
+  }
+
+  /** The nearest query span above a span of this process, if any. */
+  #outerQuery(parentId: string | undefined): Entry | undefined {
+    let id = parentId;
+    for (let depth = 0; id !== undefined && depth < 32; depth++) {
+      const entry = this.#spans.get(id);
+      if (entry === undefined) return undefined;
+      if (entry.query === true) return entry;
+      id = entry.parentId;
+    }
+    return undefined;
   }
 
   #forget(profile: ActiveProfile): void {

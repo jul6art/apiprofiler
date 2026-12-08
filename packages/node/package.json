@@ -51,10 +51,12 @@
     "@opentelemetry/instrumentation-http": "^0.302.0",
     "@opentelemetry/instrumentation-ioredis": "^0.74.1",
     "@opentelemetry/instrumentation-kafkajs": "^0.35.1",
+    "@opentelemetry/instrumentation-knex": "^0.70.1",
     "@opentelemetry/instrumentation-memcached": "^0.69.1",
     "@opentelemetry/instrumentation-mongodb": "^0.79.1",
     "@opentelemetry/instrumentation-mysql2": "^0.72.1",
     "@opentelemetry/instrumentation-nestjs-core": "^0.73.1",
+    "@opentelemetry/instrumentation-oracledb": "^0.51.1",
     "@opentelemetry/instrumentation-pg": "^0.79.1",
     "@opentelemetry/instrumentation-pino": "^0.72.1",
     "@opentelemetry/instrumentation-redis": "^0.74.1",
@@ -63,6 +65,7 @@
     "@opentelemetry/sdk-logs": "^3.1.2",
     "@opentelemetry/sdk-trace": "^3.1.2",
     "@opentelemetry/winston-transport": "^0.35.0",
+    "@prisma/instrumentation": "^7.10.1",
     "import-in-the-middle": "^3.7.1"
   },
   "engines": {

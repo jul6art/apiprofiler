@@ -153,6 +153,17 @@ describe('the preload', () => {
     expect(profile.summary.counts.queries).toBe(0);
   });
 
+  it("lists a query once when an ORM's span wraps its driver's (Knex over pg)", async () => {
+    const profile = await read(storage, tokens['/knex']);
+    const queries = (profile.collectors['db'] as DbCollector).queries;
+    expect(queries.map((query) => [query.system, query.statement, query.params])).toEqual([
+      ['postgresql', 'select "customer" from "orders" where "id" = $1', ['2']],
+    ]);
+    // The driver runs after an await: the origin is the ORM's, the line of the application.
+    expect(queries[0]?.origin?.file).toBe(APP);
+    expect(profile.spans.filter((span) => span.category === 'db').length).toBe(2);
+  });
+
   it('records the calls to a cache-manager cache, hits and misses', async () => {
     const profile = await read(storage, tokens['/cache-manager']);
     const calls = (profile.collectors['cache'] as CacheCollector).calls;

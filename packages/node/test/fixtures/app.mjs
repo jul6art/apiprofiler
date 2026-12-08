@@ -18,6 +18,7 @@ import {
   graphql,
 } from 'graphql';
 import Redis from 'ioredis';
+import knex from 'knex';
 import Memcached from 'memcached';
 import nodemailer from 'nodemailer';
 import pg from 'pg';
@@ -42,6 +43,25 @@ const client = new pg.Client({
 });
 await client.connect();
 await client.query('CREATE TABLE items (id int, order_id int, password text)');
+
+// Knex over pg, on a database of its own: PGlite's socket server serves one connection at a time.
+const knexDb = await PGlite.create();
+const knexDatabase = new PGLiteSocketServer({ db: knexDb, port: 0, host: '127.0.0.1' });
+await knexDatabase.start();
+const orm = knex({
+  client: 'pg',
+  connection: {
+    host: '127.0.0.1',
+    port: Number(knexDatabase.getServerConn().split(':').pop()),
+    user: 'postgres',
+    database: 'postgres',
+  },
+  pool: { min: 0, max: 1 },
+});
+await orm.schema.createTable('orders', (table) => {
+  table.integer('id');
+  table.string('customer');
+});
 
 // A Redis server of a few lines: GET of a key named missing finds nothing, the rest gets +OK.
 const fakeRedis = createTcpServer((socket) => {
@@ -144,6 +164,9 @@ const app = createServer(async (request, response) => {
     await redis.get('user:7');
     await redis.get('missing');
     response.end('cached');
+  } else if (request.url === '/knex') {
+    await orm('orders').where({ id: 2 }).select('customer');
+    response.end('ok');
   } else if (request.url === '/cache-manager') {
     await cache.get('user:8');
     await cache.wrap('user:8', async () => 'Ada');
@@ -213,6 +236,7 @@ for (const path of scenario === 'crash'
       '/express/hello',
       '/cache',
       '/cache-manager',
+      '/knex',
       '/memcached',
       '/mail',
       '/publish',
@@ -232,5 +256,7 @@ memcached.end();
 fakeMemcached.close();
 await client.end();
 await database.stop();
+await orm.destroy();
+await knexDatabase.stop();
 app.close();
 upstream.close();
