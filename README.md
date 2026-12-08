@@ -86,6 +86,10 @@ rendered from a template and an e-mail.
     validators), templates rendered (Express's `res.render`, NestJS's `@Render()`, `reply.view()`
     of `@fastify/view`, Hono's `c.render`), GraphQL operations and resolvers (GraphQL.js 14 to 17,
     with an alert for a resolver run once per item of a list);
+  - notifications sent through a provider's API, among the outgoing calls: SMS (Twilio, Vonage,
+    Plivo, Telnyx, Amazon SNS), chat (Slack, Discord, Telegram, Teams, Google Chat), push
+    (Firebase, OneSignal, Expo, web push) and e-mail (Resend, SendGrid, Mailgun, Postmark, Brevo,
+    Amazon SES);
   - calls to language models, seen through `fetch` whatever the SDK (openai, @anthropic-ai/sdk, the
     AI SDK, LangChain): OpenAI's chat completions and responses, Anthropic, Gemini, Mistral, Groq,
     OpenRouter, Ollama and any OpenAI-compatible server; the model, the tokens (cached and reasoning

@@ -39,6 +39,7 @@ const PATHS: Readonly<Record<string, readonly string[]>> = {
   views: ['M3 4h18v16H3z', 'M3 9h18', 'M9 9v11'],
   graphql: ['M12 2 21 7v10l-9 5-9-5V7z', 'M12 2 3 17h18z'],
   events: ['M13 2 3 14h9l-1 8 10-12h-9z'],
+  bell: ['M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9', 'M10.3 21a1.94 1.94 0 0 0 3.4 0'],
   compare: ['M8 3v18', 'M16 3v18', 'M3 8h5', 'M16 16h5', 'M5 6 3 8l2 2', 'M19 14l2 2-2 2'],
   llm: [
     'M12 3l1.9 4.6L18.5 9.5l-4.6 1.9L12 16l-1.9-4.6L5.5 9.5l4.6-1.9z',

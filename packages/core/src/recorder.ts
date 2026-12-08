@@ -29,6 +29,8 @@ import type {
   MailsCollector,
   MessageRecord,
   MessagesCollector,
+  NotificationRecord,
+  NotifierCollector,
   PanelSection,
   PerformanceCollector,
   QueryRecord,
@@ -43,6 +45,7 @@ import type {
 } from './collectors.ts';
 import type { Thresholds } from './diagnose.ts';
 import { alertCodes, DEFAULT_THRESHOLDS, diagnose } from './diagnose.ts';
+import { recognizeNotification } from './notifier.ts';
 import type {
   Alert,
   AlertSeverity,
@@ -1211,6 +1214,28 @@ export class ActiveProfile {
       );
       collectors['graphql'] = graphql;
     }
+    // Notifications: the outgoing calls to the API of a provider of SMS, chat, push or e-mail.
+    const notifications: NotificationRecord[] = [];
+    if (!this.#recorder.disabled.has('notifier')) {
+      for (const call of this.#calls) {
+        const known = recognizeNotification(call.method, call.url);
+        if (known === undefined) continue;
+        notifications.push({
+          ...known,
+          method: call.method,
+          url: call.url,
+          ...(call.status === undefined ? {} : { status: call.status }),
+          start: call.start,
+          durationMs: call.durationMs,
+          ...(call.error === undefined ? {} : { error: call.error }),
+          ...(call.spanId === undefined ? {} : { spanId: call.spanId }),
+        });
+      }
+    }
+    if (notifications.length > 0) {
+      const notifier: NotifierCollector = { notifications };
+      collectors['notifier'] = notifier;
+    }
     if (this.#llmCalls.length > 0) {
       const llm: LlmCollector = withDropped({ calls: this.#llmCalls }, this.#dropped['llm']);
       collectors['llm'] = llm;
@@ -1319,6 +1344,7 @@ export class ActiveProfile {
       cacheCalls: this.#cacheCalls.length + (this.#dropped['cache'] ?? 0),
       messages: this.#messages.length + (this.#dropped['messages'] ?? 0),
       mails: this.#mails.length + (this.#dropped['mails'] ?? 0),
+      ...(notifications.length === 0 ? {} : { notifications: notifications.length }),
       ...(this.#llmCalls.length === 0
         ? {}
         : {

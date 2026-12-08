@@ -34,6 +34,8 @@ export type {
   MailsCollector,
   MessageRecord,
   MessagesCollector,
+  NotificationRecord,
+  NotifierCollector,
   PanelColumn,
   PanelSection,
   PerformanceCollector,
@@ -63,6 +65,8 @@ export {
 export { DEFAULT_ALLOWED_HOSTS, hostName, isAllowedRequest } from './guard.ts';
 export type { MemoryStorageOptions } from './memory-storage.ts';
 export { MemoryStorage } from './memory-storage.ts';
+export type { NotificationChannel } from './notifier.ts';
+export { recognizeNotification } from './notifier.ts';
 export type {
   Alert,
   AlertCode,

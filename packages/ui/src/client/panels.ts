@@ -19,6 +19,7 @@ import type {
   MailRecord,
   MailsCollector,
   MessagesCollector,
+  NotifierCollector,
   PanelColumn,
   PanelSection,
   PerformanceCollector,
@@ -79,6 +80,7 @@ const BUILT_IN = new Set([
   'cache',
   'messages',
   'mails',
+  'notifier',
   'validation',
   'views',
   'graphql',
@@ -107,6 +109,7 @@ export function panelsOf(profile: Profile): Panel[] {
   const graphql = collectors['graphql'] as GraphqlCollector | undefined;
   const events = collectors['events'] as EventsCollector | undefined;
   const llm = collectors['llm'] as LlmCollector | undefined;
+  const notifier = collectors['notifier'] as NotifierCollector | undefined;
   // The lifecycle of the request: the middlewares, hooks and guards of the framework, in order.
   const lifecycle = profile.spans
     .filter((span) => span.category === 'middleware')
@@ -276,6 +279,23 @@ export function panelsOf(profile: Profile): Panel[] {
                 : {}),
             empty: false,
             render: () => graphqlPanel(profile, graphql),
+          },
+        ]),
+    ...(notifier === undefined
+      ? []
+      : [
+          {
+            id: 'notifier',
+            title: 'Notifications',
+            icon: 'bell',
+            badge: String(notifier.notifications.length),
+            ...(notifier.notifications.some(
+              (item) => item.error !== undefined || (item.status ?? 0) >= 400,
+            )
+              ? { badgeClass: 'count-error' }
+              : {}),
+            empty: false,
+            render: () => notifierPanel(notifier),
           },
         ]),
     ...(llm === undefined
@@ -1474,6 +1494,42 @@ function llmPanel(profile: Profile, llm: LlmCollector): Child {
       'p',
       { class: 'hint' },
       'Calls seen through fetch, whatever the SDK; a stream counts its tokens only when the provider sends them (OpenAI: stream_options.include_usage). Prompts and answers are kept like bodies, masked.',
+    ),
+  ];
+}
+
+function notifierPanel(notifier: NotifierCollector): Child {
+  return [
+    dataTable(
+      ['Time', 'Channel', 'Provider', 'Call', 'Status', 'Duration'],
+      notifier.notifications.map((item) =>
+        h(
+          'tr',
+          {},
+          h('td', {}, at(item.start)),
+          h('td', {}, h('span', { class: 'tag' }, item.channel)),
+          h('td', {}, item.provider),
+          h(
+            'td',
+            {},
+            h('code', {}, `${item.method} ${item.url}`),
+            item.error === undefined ? null : h('div', { class: 'error-text' }, item.error),
+          ),
+          h(
+            'td',
+            {},
+            item.status === undefined
+              ? '–'
+              : h('span', { class: statusClass(item.status) }, String(item.status)),
+          ),
+          h('td', { class: 'num' }, duration(item.durationMs)),
+        ),
+      ),
+    ),
+    h(
+      'p',
+      { class: 'hint' },
+      'Outgoing calls to the API of a provider of SMS, chat, push or e-mail (Twilio, Slack, Discord, Telegram, Firebase, Resend, SendGrid…); each is in the HTTP client panel too.',
     ),
   ];
 }

@@ -85,6 +85,8 @@ export interface ProfileCounts {
   readonly cacheCalls: number;
   readonly messages: number;
   readonly mails: number;
+  /** Notifications sent through a provider's API (SMS, chat, push, e-mail); absent before 1.1. */
+  readonly notifications?: number;
   /** Calls to a language model; absent from the profiles of 1.0. */
   readonly llmCalls?: number;
   /** Their input and output tokens. */

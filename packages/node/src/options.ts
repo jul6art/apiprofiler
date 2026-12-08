@@ -16,6 +16,7 @@ export type CollectorName =
   | 'cache'
   | 'messages'
   | 'mails'
+  | 'notifier'
   | 'validation'
   | 'views'
   | 'graphql'

@@ -103,6 +103,25 @@ export interface HttpCallRecord {
   readonly profileLink?: string;
 }
 
+/** A notification sent through a provider's API: an outgoing call the notifier panel recognizes. */
+export interface NotificationRecord {
+  /** `twilio`, `slack`, `firebase`, `resend`… */
+  readonly provider: string;
+  readonly channel: 'sms' | 'chat' | 'push' | 'email' | 'voice';
+  readonly method: string;
+  readonly url: string;
+  readonly status?: number;
+  readonly start: number;
+  readonly durationMs: number;
+  readonly error?: string;
+  /** The span of the outgoing call, in the timeline and the HTTP client panel. */
+  readonly spanId?: string;
+}
+
+export interface NotifierCollector {
+  readonly notifications: readonly NotificationRecord[];
+}
+
 export interface HttpClientCollector {
   readonly calls: readonly HttpCallRecord[];
   readonly dropped?: number;
@@ -500,6 +519,7 @@ export interface BuiltInCollectors {
   readonly graphql?: GraphqlCollector;
   readonly events?: EventsCollector;
   readonly llm?: LlmCollector;
+  readonly notifier?: NotifierCollector;
 }
 
 /** Names of the built-in panels, in display order. */
@@ -517,6 +537,7 @@ export const BUILT_IN_PANELS: readonly (keyof BuiltInCollectors)[] = [
   'cache',
   'messages',
   'mails',
+  'notifier',
   'validation',
   'views',
   'graphql',
