@@ -11,6 +11,8 @@ import type {
   GraphqlCollector,
   Headers,
   HttpClientCollector,
+  LlmCall,
+  LlmCollector,
   LogEntry,
   LogsCollector,
   MailRecord,
@@ -58,6 +60,7 @@ export interface Panel {
   render(): Child;
 }
 
+// BUILT_IN_PANELS of the core (the client imports no code): another collector is a custom panel.
 const BUILT_IN = new Set([
   'request',
   'performance',
@@ -75,6 +78,7 @@ const BUILT_IN = new Set([
   'validation',
   'views',
   'graphql',
+  'llm',
   'events',
 ]);
 
@@ -98,6 +102,7 @@ export function panelsOf(profile: Profile): Panel[] {
   const views = collectors['views'] as ViewsCollector | undefined;
   const graphql = collectors['graphql'] as GraphqlCollector | undefined;
   const events = collectors['events'] as EventsCollector | undefined;
+  const llm = collectors['llm'] as LlmCollector | undefined;
   // The lifecycle of the request: the middlewares, hooks and guards of the framework, in order.
   const lifecycle = profile.spans
     .filter((span) => span.category === 'middleware')
@@ -267,6 +272,23 @@ export function panelsOf(profile: Profile): Panel[] {
                 : {}),
             empty: false,
             render: () => graphqlPanel(profile, graphql),
+          },
+        ]),
+    ...(llm === undefined
+      ? []
+      : [
+          {
+            id: 'llm',
+            title: 'LLM calls',
+            icon: 'llm',
+            badge: String(llm.calls.length + (llm.dropped ?? 0)),
+            ...(llm.calls.some((call) => call.error !== undefined)
+              ? { badgeClass: 'count-error' }
+              : profile.alerts.some((alert) => alert.code.startsWith('llm-'))
+                ? { badgeClass: 'count-warn' }
+                : {}),
+            empty: false,
+            render: () => llmPanel(profile, llm),
           },
         ]),
     ...(events === undefined && lifecycle.length === 0
@@ -1219,6 +1241,120 @@ function graphqlPanel(profile: Profile, graphql: GraphqlCollector): Child {
       'p',
       { class: 'hint' },
       'Default resolvers, which read a property, are left out; string values of the documents are masked.',
+    ),
+  ];
+}
+
+function llmPanel(profile: Profile, llm: LlmCollector): Child {
+  const calls = llm.calls;
+  const total = (pick: (call: LlmCall) => number | undefined): number =>
+    calls.reduce((sum, call) => sum + (pick(call) ?? 0), 0);
+  const cached = total((call) => call.cacheReadTokens);
+  const tokens = (value: number | undefined): string =>
+    value === undefined ? '–' : value.toLocaleString('en');
+  return [
+    h(
+      'div',
+      { class: 'kpis' },
+      kpi(String(calls.length), 'Calls'),
+      kpi(tokens(total((call) => call.inputTokens)), 'Input tokens'),
+      kpi(tokens(total((call) => call.outputTokens)), 'Output tokens'),
+      cached === 0 ? null : kpi(tokens(cached), 'Read from cache'),
+      kpi(duration(total((call) => call.durationMs)), 'Time'),
+    ),
+    dropped(llm.dropped, 'call'),
+    dataTable(
+      ['Time', 'Model', 'Operation', 'Tokens in', 'Tokens out', 'First chunk', 'Duration', 'Stop'],
+      calls.map((call) =>
+        h(
+          'tr',
+          {},
+          h('td', {}, at(call.start)),
+          h(
+            'td',
+            {},
+            chip(call.model ?? call.responseModel ?? call.provider, 'Copy the model'),
+            h('span', { class: 'tag' }, call.provider),
+            call.responseModel === undefined
+              ? null
+              : h('div', { class: 'muted' }, `answered by ${call.responseModel}`),
+            call.error === undefined ? null : h('div', { class: 'error-text' }, call.error),
+          ),
+          h(
+            'td',
+            {},
+            call.operation,
+            call.stream ? h('span', { class: 'tag' }, 'stream') : null,
+            (call.toolCalls ?? []).map((name) => h('span', { class: 'tag' }, `tool ${name}`)),
+          ),
+          h(
+            'td',
+            { class: 'num' },
+            tokens(call.inputTokens),
+            call.cacheReadTokens === undefined
+              ? null
+              : h('div', { class: 'muted' }, `${tokens(call.cacheReadTokens)} cached`),
+          ),
+          h(
+            'td',
+            { class: 'num' },
+            tokens(call.outputTokens),
+            call.reasoningTokens === undefined
+              ? null
+              : h('div', { class: 'muted' }, `${tokens(call.reasoningTokens)} reasoning`),
+          ),
+          h(
+            'td',
+            { class: 'num' },
+            call.firstChunkMs === undefined ? '–' : duration(call.firstChunkMs),
+          ),
+          h('td', { class: 'num' }, duration(call.durationMs)),
+          h(
+            'td',
+            {},
+            call.finishReason ?? (call.status === undefined ? '–' : `HTTP ${call.status}`),
+          ),
+        ),
+      ),
+    ),
+    calls
+      .filter((call) => call.request !== undefined || call.answer !== undefined)
+      .map((call) =>
+        h(
+          'details',
+          { class: 'card' },
+          h(
+            'summary',
+            { class: 'card-head' },
+            h('b', {}, call.model ?? call.provider),
+            h('span', { class: 'muted' }, call.operation),
+            at(call.start),
+            h('span', { class: 'spacer' }),
+            call.request === undefined
+              ? null
+              : copyButton(() => JSON.stringify(plainValue(call.request as never), null, 2), {
+                  label: 'Copy the request',
+                }),
+          ),
+          h(
+            'div',
+            { class: 'card-body' },
+            call.request === undefined
+              ? null
+              : section('Request', h('div', {}, valueTree(call.request))),
+            call.answer === undefined
+              ? null
+              : codeBlock({
+                  title: call.truncated === true ? 'Answer (cut)' : 'Answer',
+                  variants: [{ label: 'Text', code: call.answer, language: 'text' }],
+                }),
+          ),
+        ),
+      ),
+    h(
+      'p',
+      { class: 'hint' },
+      'Calls seen through fetch, whatever the SDK; a stream counts its tokens only when the provider sends them (OpenAI: stream_options.include_usage). Prompts and answers are kept like bodies, masked.',
     ),
   ];
 }

@@ -2,6 +2,7 @@ import type {
   Alert,
   AlertCode,
   ConfigCollector,
+  LlmCollector,
   Profile,
   ProfileCounts,
   ProfileHeader,
@@ -48,6 +49,7 @@ export const PANELS: readonly string[] = [
   'validation',
   'views',
   'graphql',
+  'llm',
   'events',
 ];
 
@@ -530,6 +532,9 @@ function otherCounts(counts: ProfileCounts): string {
     counts.cacheCalls > 0 ? plural(counts.cacheCalls, 'cache call') : '',
     counts.messages > 0 ? `${plural(counts.messages, 'message')} sent` : '',
     counts.mails > 0 ? plural(counts.mails, 'e-mail') : '',
+    (counts.llmCalls ?? 0) > 0
+      ? `${plural(counts.llmCalls ?? 0, 'LLM call')} (${plural(counts.llmTokens ?? 0, 'token')})`
+      : '',
   ].filter((part) => part !== '');
   return parts.length === 0 ? '' : `, ${parts.join(', ')}`;
 }
@@ -541,23 +546,38 @@ function panelIndex(profile: Profile): Record<string, number> {
   return index;
 }
 
-/** A panel's data; request and response bodies only on demand, as the spec asks. */
+const LEFT_OUT = 'Left out: ask again with includeBodies=true.';
+
+/**
+ * A panel's data; request and response bodies only on demand, as the spec asks, and so are the
+ * prompts and answers of language models: text from outside, which may hold instructions.
+ */
 function panelData(profile: Profile, panel: string, includeBodies: boolean): unknown {
   const value = profile.collectors[panel];
-  if (panel !== 'request' || includeBodies || value === undefined) return value;
+  if (includeBodies || value === undefined) return value;
+  if (panel === 'llm') {
+    const { calls, ...rest } = value as LlmCollector;
+    return {
+      ...rest,
+      calls: calls.map(({ request, answer, ...call }) => ({
+        ...call,
+        ...(request === undefined ? {} : { request: LEFT_OUT }),
+        ...(answer === undefined ? {} : { answer: LEFT_OUT }),
+      })),
+    };
+  }
+  if (panel !== 'request') return value;
   const request = value as RequestCollector;
   const { body, response, ...rest } = request;
   const withoutBody = <T extends { body?: unknown }>(
     item: T,
   ): Omit<T, 'body'> & { body?: string } => {
     const { body: captured, ...others } = item;
-    return captured === undefined
-      ? others
-      : { ...others, body: 'Left out: ask again with includeBodies=true.' };
+    return captured === undefined ? others : { ...others, body: LEFT_OUT };
   };
   return {
     ...rest,
-    ...(body === undefined ? {} : { body: 'Left out: ask again with includeBodies=true.' }),
+    ...(body === undefined ? {} : { body: LEFT_OUT }),
     ...(response === undefined ? {} : { response: withoutBody(response) }),
   };
 }

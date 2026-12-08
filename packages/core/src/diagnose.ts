@@ -3,6 +3,8 @@ import type {
   ExceptionCollector,
   GraphqlCollector,
   GraphqlResolver,
+  LlmCall,
+  LlmCollector,
   LogsCollector,
   PerformanceCollector,
   QueryRecord,
@@ -40,6 +42,7 @@ export interface DiagnoseInput {
   readonly durationMs: number;
   readonly db?: DbCollector | undefined;
   readonly graphql?: GraphqlCollector | undefined;
+  readonly llm?: LlmCollector | undefined;
   readonly logs?: LogsCollector | undefined;
   readonly exception?: ExceptionCollector | undefined;
   readonly performance?: PerformanceCollector | undefined;
@@ -66,6 +69,8 @@ export function diagnose(
   alerts.push(...detectDuplicates(queries));
   alerts.push(...detectSlowQueries(queries, thresholds));
   alerts.push(...detectResolverLoops(input.graphql?.resolvers ?? [], thresholds));
+  alerts.push(...detectLlmDuplicates(input.llm?.calls ?? []));
+  alerts.push(...detectLlmLoops(input.llm?.calls ?? [], thresholds));
 
   for (const block of input.performance?.eventLoop.blocks ?? []) {
     if (block.durationMs < thresholds.eventLoopBlockMs) continue;
@@ -211,6 +216,73 @@ function detectResolverLoops(
     });
   }
   return alerts;
+}
+
+/** The same request sent twice to a model: its answer was already there, and paid for. */
+function detectLlmDuplicates(calls: readonly LlmCall[]): Alert[] {
+  const groups = new Map<string, LlmCall[]>();
+  for (const call of calls) {
+    if (call.error !== undefined) continue;
+    const group = groups.get(call.fingerprint);
+    if (group === undefined) groups.set(call.fingerprint, [call]);
+    else group.push(call);
+  }
+  const alerts: Alert[] = [];
+  for (const group of groups.values()) {
+    const [first] = group;
+    if (first === undefined || group.length < 2) continue;
+    const tokens = group.reduce(
+      (sum, call) => sum + (call.inputTokens ?? 0) + (call.outputTokens ?? 0),
+      0,
+    );
+    alerts.push({
+      code: 'llm-duplicate',
+      severity: 'warning',
+      message: `The same request was sent ${group.length} times to ${llmName(first)}${tokens > 0 ? ` (${tokens} tokens in all)` : ''}: the first answer could be reused.`,
+      evidence: {
+        provider: first.provider,
+        ...(first.model === undefined ? {} : { model: first.model }),
+        count: group.length,
+        tokens,
+        starts: group.slice(0, MAX_EVIDENCE_ITEMS).map((call) => round(call.start)),
+      },
+    });
+  }
+  return alerts;
+}
+
+/** Many calls to one model in one profile: a loop over a list, each item a round trip. */
+function detectLlmLoops(calls: readonly LlmCall[], thresholds: Thresholds): Alert[] {
+  const groups = new Map<string, LlmCall[]>();
+  for (const call of calls) {
+    const key = `${call.provider} ${call.operation} ${call.model ?? ''}`;
+    const group = groups.get(key);
+    if (group === undefined) groups.set(key, [call]);
+    else group.push(call);
+  }
+  const alerts: Alert[] = [];
+  for (const group of groups.values()) {
+    const [first] = group;
+    if (first === undefined || group.length < thresholds.nPlusOne) continue;
+    const totalMs = group.reduce((sum, call) => sum + call.durationMs, 0);
+    alerts.push({
+      code: 'llm-loop',
+      severity: 'warning',
+      message: `${group.length} calls to ${llmName(first)} (${first.operation}) in one profile, ${round(totalMs)} ms in all: a loop over a list, where one call with the whole list, or a batch, would do.`,
+      evidence: {
+        provider: first.provider,
+        operation: first.operation,
+        ...(first.model === undefined ? {} : { model: first.model }),
+        count: group.length,
+        totalMs: round(totalMs),
+      },
+    });
+  }
+  return alerts;
+}
+
+function llmName(call: LlmCall): string {
+  return call.model === undefined ? call.provider : `${call.model} (${call.provider})`;
 }
 
 function detectDuplicates(queries: readonly QueryRecord[]): Alert[] {

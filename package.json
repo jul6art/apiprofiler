@@ -24,6 +24,7 @@
     "smoke": "tsc -b && node scripts/smoke.mjs"
   },
   "devDependencies": {
+    "@anthropic-ai/sdk": "1.18.0",
     "@biomejs/biome": "2.6.10",
     "@electric-sql/pglite": "0.6.2",
     "@electric-sql/pglite-socket": "0.3.2",
@@ -56,6 +57,7 @@
     "memcached": "^2.2.2",
     "mongoose": "9.13.3",
     "nodemailer": "7.0.12",
+    "openai": "7.71.0",
     "passport": "0.7.0",
     "pg": "8.23.1",
     "pino": "10.4.0",

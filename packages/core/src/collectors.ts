@@ -382,6 +382,55 @@ export interface RoutingCollector {
   readonly routes: readonly RouteEntry[];
 }
 
+/** A call to a language model's API, seen at the `fetch` level whatever the SDK. */
+export interface LlmCall {
+  /** The wire format: `openai` (chat completions, responses, embeddings), `anthropic`, `gemini`, `ollama`. */
+  readonly api: 'openai' | 'anthropic' | 'gemini' | 'ollama';
+  /** Who answers: `openai`, `anthropic`, `mistral`, `groq`…, or the host of another server. */
+  readonly provider: string;
+  /** `chat`, `responses`, `messages`, `embeddings`, `completions`, `generate`… */
+  readonly operation: string;
+  /** The model asked for. */
+  readonly model?: string;
+  /** The model that answered, when it says. */
+  readonly responseModel?: string;
+  /** The URL, its secrets masked (Gemini's `key`). */
+  readonly url: string;
+  readonly stream: boolean;
+  readonly status?: number;
+  readonly inputTokens?: number;
+  readonly outputTokens?: number;
+  /** Input tokens read from the provider's prompt cache. */
+  readonly cacheReadTokens?: number;
+  /** Input tokens written to the provider's prompt cache. */
+  readonly cacheWriteTokens?: number;
+  /** Output tokens spent reasoning, when the provider counts them apart. */
+  readonly reasoningTokens?: number;
+  /** Why the generation stopped: `stop`, `end_turn`, `length`, `tool_calls`… */
+  readonly finishReason?: string;
+  /** The messages of the request (or its inputs). */
+  readonly messages?: number;
+  /** The tools the model called. */
+  readonly toolCalls?: readonly string[];
+  readonly start: number;
+  readonly durationMs: number;
+  /** Until the first chunk of a streamed answer. */
+  readonly firstChunkMs?: number;
+  /** The request's body, parsed and masked; left out when bodies are not captured. */
+  readonly request?: SerializedValue;
+  /** The text of the answer, cut at the body limit; left out when bodies are not captured. */
+  readonly answer?: string;
+  readonly truncated?: boolean;
+  /** A hash of the request's body: the same request sent twice has the same. */
+  readonly fingerprint: string;
+  readonly error?: string;
+}
+
+export interface LlmCollector {
+  readonly calls: readonly LlmCall[];
+  readonly dropped?: number;
+}
+
 export interface CustomCollector {
   readonly entries: readonly unknown[];
   readonly dropped?: number;
@@ -406,6 +455,7 @@ export interface BuiltInCollectors {
   readonly views?: ViewsCollector;
   readonly graphql?: GraphqlCollector;
   readonly events?: EventsCollector;
+  readonly llm?: LlmCollector;
 }
 
 /** Names of the built-in panels, in display order. */
@@ -426,5 +476,6 @@ export const BUILT_IN_PANELS: readonly (keyof BuiltInCollectors)[] = [
   'validation',
   'views',
   'graphql',
+  'llm',
   'events',
 ];

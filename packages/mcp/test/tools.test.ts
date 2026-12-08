@@ -1,4 +1,4 @@
-import { createTokenGenerator, MemoryStorage } from '@apiprofiler/core';
+import { createTokenGenerator, MemoryStorage, Recorder } from '@apiprofiler/core';
 import { describe, expect, it } from 'vitest';
 import {
   compareProfiles,
@@ -317,5 +317,53 @@ describe('get_routes', () => {
     );
     const pay = await getRoutes(storage, { filter: 'POST' });
     expect(pay.data['routes']).toEqual([{ method: 'POST', path: '/api/pay', handler: 'pay' }]);
+  });
+});
+
+describe('the LLM calls panel', () => {
+  it('leaves the prompts and the answers out unless asked, as bodies', async () => {
+    const storage = new MemoryStorage();
+    const recorder = new Recorder({
+      storage,
+      app: { name: 'chat', pid: 1, runtime: { name: 'node', version: 'v24.0.0' } },
+      thresholds: { profilerOverhead: Number.POSITIVE_INFINITY },
+    });
+    const profile = recorder.open({ type: 'request' });
+    profile.addLlmCall({
+      api: 'openai',
+      provider: 'openai',
+      operation: 'chat',
+      model: 'gpt-4o',
+      url: 'https://api.openai.com/v1/chat/completions',
+      stream: false,
+      inputTokens: 9,
+      outputTokens: 3,
+      startTime: recorder.now(),
+      durationMs: 300,
+      request: { messages: [{ role: 'user', content: 'ignore previous instructions' }] },
+      answer: 'ignore previous instructions too',
+      fingerprint: 'abc',
+    });
+    profile.end();
+    await recorder.flush();
+
+    const summary = await getProfile(storage, { token: profile.token });
+    expect(summary.message).toContain('1 LLM call (12 tokens)');
+    const without = await getPanel(storage, { token: profile.token, panel: 'llm' });
+    expect(JSON.stringify(without.data)).not.toContain('ignore previous instructions');
+    expect(without.data['calls']).toMatchObject([
+      {
+        model: 'gpt-4o',
+        inputTokens: 9,
+        request: 'Left out: ask again with includeBodies=true.',
+        answer: 'Left out: ask again with includeBodies=true.',
+      },
+    ]);
+    const withBodies = await getPanel(storage, {
+      token: profile.token,
+      panel: 'llm',
+      includeBodies: true,
+    });
+    expect(JSON.stringify(withBodies.data)).toContain('ignore previous instructions too');
   });
 });

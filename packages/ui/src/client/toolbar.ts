@@ -239,6 +239,15 @@ function blocks(header: ProfileHeader): Child {
     counts.mails > 0
       ? link('mails', '', icon('mail', 14), h('b', {}, String(counts.mails)), ' e-mails')
       : null,
+    (counts.llmCalls ?? 0) > 0
+      ? link(
+          'llm',
+          '',
+          icon('llm', 14),
+          h('b', {}, String(counts.llmCalls)),
+          ` LLM, ${(counts.llmTokens ?? 0).toLocaleString('en')} tokens`,
+        )
+      : null,
     summary.user === undefined
       ? null
       : link('security', '', icon('user', 14), h('b', {}, summary.user)),

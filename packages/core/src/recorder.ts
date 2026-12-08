@@ -20,6 +20,8 @@ import type {
   GuardDecision,
   HttpCallRecord,
   HttpClientCollector,
+  LlmCall,
+  LlmCollector,
   LogEntry,
   LogsCollector,
   MailRecord,
@@ -78,6 +80,7 @@ export interface Limits {
   readonly graphqlResolvers: number;
   readonly events: number;
   readonly guards: number;
+  readonly llmCalls: number;
   /** Bytes kept of a request or response body. */
   readonly bodyBytes: number;
   /** Characters kept of a span attribute. */
@@ -101,6 +104,7 @@ export const DEFAULT_LIMITS: Limits = {
   graphqlResolvers: 2000,
   events: 500,
   guards: 100,
+  llmCalls: 200,
   bodyBytes: 64 * 1024,
   attributeLength: 2000,
 };
@@ -214,6 +218,14 @@ export interface GraphqlResolverInput {
   readonly startTime: number;
   readonly durationMs: number;
   readonly error?: string;
+}
+
+/** A call to a language model; `request` is the parsed body, masked here. */
+export interface LlmInput extends Omit<LlmCall, 'start' | 'request' | 'url' | 'answer'> {
+  readonly url: string;
+  readonly startTime: number;
+  readonly request?: unknown;
+  readonly answer?: string;
 }
 
 export interface GuardInput {
@@ -535,6 +547,7 @@ export class ActiveProfile {
   readonly #renders: RenderRecord[] = [];
   readonly #graphqlOperations: GraphqlOperation[] = [];
   readonly #events: EventRecord[] = [];
+  readonly #llmCalls: LlmCall[] = [];
   readonly #graphqlResolvers: GraphqlResolver[] = [];
   readonly #validation: ValidationFailure[] = [];
   readonly #blocks: EventLoopBlock[] = [];
@@ -637,6 +650,35 @@ export class ActiveProfile {
           maxDepth: 4,
         }),
       };
+    });
+  }
+
+  /**
+   * A call to a language model. Its request and its answer, given only when bodies are captured,
+   * are masked and cut at the body limit.
+   */
+  addLlmCall(input: LlmInput): void {
+    this.#record(() => {
+      if (!this.#hasRoom('llm', this.#llmCalls.length, this.#recorder.limits.llmCalls)) return;
+      const { startTime, request, answer, url, ...rest } = input;
+      const redactor = this.#recorder.redactor;
+      const limit = this.#recorder.limits.bodyBytes;
+      this.#llmCalls.push({
+        ...rest,
+        url: redactor.redactUrl(url),
+        start: this.offset(startTime),
+        ...(request === undefined
+          ? {}
+          : {
+              request: serialize(redactor.redactValue(request), {
+                isSensitiveKey: redactor.isSensitiveKey,
+                maxDepth: 8,
+                maxString: limit,
+              }),
+            }),
+        ...(answer === undefined ? {} : { answer: answer.slice(0, limit) }),
+        ...(answer !== undefined && answer.length > limit ? { truncated: true } : {}),
+      });
     });
   }
 
@@ -1064,6 +1106,10 @@ export class ActiveProfile {
       );
       collectors['graphql'] = graphql;
     }
+    if (this.#llmCalls.length > 0) {
+      const llm: LlmCollector = withDropped({ calls: this.#llmCalls }, this.#dropped['llm']);
+      collectors['llm'] = llm;
+    }
     if (this.#events.length > 0) {
       const events: EventsCollector = withDropped(
         { events: this.#events },
@@ -1116,6 +1162,7 @@ export class ActiveProfile {
         ...(collectors['graphql'] === undefined
           ? {}
           : { graphql: collectors['graphql'] as GraphqlCollector }),
+        ...(collectors['llm'] === undefined ? {} : { llm: collectors['llm'] as LlmCollector }),
         logs,
         exception,
         performance: performanceData,
@@ -1139,6 +1186,14 @@ export class ActiveProfile {
       cacheCalls: this.#cacheCalls.length + (this.#dropped['cache'] ?? 0),
       messages: this.#messages.length + (this.#dropped['messages'] ?? 0),
       mails: this.#mails.length + (this.#dropped['mails'] ?? 0),
+      ...(this.#llmCalls.length === 0
+        ? {}
+        : {
+            llmCalls: this.#llmCalls.length + (this.#dropped['llm'] ?? 0),
+            llmTokens: sum(
+              this.#llmCalls.map((call) => (call.inputTokens ?? 0) + (call.outputTokens ?? 0)),
+            ),
+          }),
     };
     const request = this.#request;
     const incomplete = alerts.some((alert) => alert.code === 'incomplete');

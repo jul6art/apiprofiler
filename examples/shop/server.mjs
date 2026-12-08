@@ -1,6 +1,7 @@
 // A small shop on Express and Postgres (PGlite, in memory), with the problems a profiler is for:
-// an N+1, a slow outgoing call, an error with a cause, a blocked event loop; and a template, an
-// e-mail. Run it with `npm run demo` at the root of the repository.
+// an N+1, a slow outgoing call, an error with a cause, a blocked event loop, a language model asked
+// once per order; and a template, an e-mail. Run it with `npm run demo` at the root of the
+// repository.
 
 import { EventEmitter } from 'node:events';
 import { readFile } from 'node:fs/promises';
@@ -97,6 +98,8 @@ app.get('/', function home(_request, response) {
 <li><a href="/api/graphql">/api/graphql</a>: a GraphQL query whose resolver runs once per order</li>
 <li><a href="/orders/3/receipt">/orders/3/receipt</a>: a page rendered from a template</li>
 <li><a href="/api/orders/3/confirm">/api/orders/3/confirm</a>: an e-mail, sent nowhere</li>
+<li><a href="/api/summaries">/api/summaries</a>: a language model asked once per order</li>
+<li><a href="/api/assistant">/api/assistant</a>: a streamed answer of a language model</li>
 <li><a href="/_profiler">/_profiler</a>: the profiler</li>
 </ul>
 <button type="button" id="load">Load order 3 with fetch()</button>
@@ -211,6 +214,77 @@ app.get('/api/weather', async function weather(_request, response) {
 app.get('/internal/forecast', function forecast(_request, response) {
   console.warn('forecast service is in degraded mode');
   response.json({ city: 'Brussels', sky: 'cloudy', temperature: 7 });
+});
+
+// A language model: MODEL_URL, an OpenAI-compatible API (Ollama's is http://localhost:11434/v1,
+// with MODEL=llama3.2) or, without it, the stand-in below. Plain fetch: any SDK is seen the same.
+async function ask(prompt, stream = false) {
+  const base = process.env.MODEL_URL ?? `http://localhost:${port}/internal/model/v1`;
+  const answer = await fetch(`${base}/chat/completions`, {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      authorization: `Bearer ${process.env.MODEL_KEY ?? 'none'}`,
+    },
+    body: JSON.stringify({
+      model: process.env.MODEL ?? 'demo-model',
+      messages: [
+        { role: 'system', content: 'You are the assistant of a small shop. Be brief.' },
+        { role: 'user', content: prompt },
+      ],
+      ...(stream ? { stream: true, stream_options: { include_usage: true } } : {}),
+    }),
+  });
+  if (!stream) return (await answer.json()).choices[0].message.content;
+  let text = '';
+  for (const line of (await answer.text()).split('\n')) {
+    if (!line.startsWith('data: ') || line === 'data: [DONE]') continue;
+    text += JSON.parse(line.slice(6)).choices[0]?.delta?.content ?? '';
+  }
+  return text;
+}
+
+app.get('/api/summaries', async function summarizeOrders(_request, response) {
+  const { rows } = await pool.query('SELECT id, customer, total FROM orders ORDER BY id LIMIT 6');
+  const summaries = [];
+  // One call per order: the profile says to send the list in one call.
+  for (const order of rows)
+    summaries.push(
+      await ask(`Summarize order ${order.id} of ${order.customer}, ${order.total} EUR.`),
+    );
+  response.json(summaries);
+});
+
+app.get('/api/assistant', async function assistant(_request, response) {
+  response.json({ answer: await ask('Which order should I ship first?', true) });
+});
+
+// The stand-in of a language model, answering as OpenAI's chat completions do, streamed or not.
+app.post('/internal/model/v1/chat/completions', async function model(request, response) {
+  const { messages, stream } = request.body;
+  const words = `Order noted: ${messages.at(-1).content.slice(0, 40)}`.split(' ');
+  const usage = { prompt_tokens: 28 + messages.length, completion_tokens: words.length };
+  await new Promise((resolve) => setTimeout(resolve, 40));
+  if (!stream) {
+    response.json({
+      model: 'demo-model-1',
+      choices: [
+        { message: { role: 'assistant', content: words.join(' ') }, finish_reason: 'stop' },
+      ],
+      usage,
+    });
+    return;
+  }
+  response.type('text/event-stream');
+  for (const [index, word] of words.entries()) {
+    const delta = { content: index === 0 ? word : ` ${word}` };
+    response.write(`data: ${JSON.stringify({ model: 'demo-model-1', choices: [{ delta }] })}\n\n`);
+    await new Promise((resolve) => setTimeout(resolve, 15));
+  }
+  const last = { model: 'demo-model-1', choices: [{ delta: {}, finish_reason: 'stop' }] };
+  response.write(`data: ${JSON.stringify(last)}\n\n`);
+  response.write(`data: ${JSON.stringify({ model: 'demo-model-1', choices: [], usage })}\n\n`);
+  response.end('data: [DONE]\n\n');
 });
 
 app.get('/api/fail', async function failingHandler() {

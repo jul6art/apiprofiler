@@ -77,13 +77,17 @@ rendered from a template and an e-mail.
     configuration;
   - when the request has some: cache calls with their hits and misses (ioredis, node-redis,
     memcached, cache-manager, which NestJS's cache module uses), messages sent (amqplib, kafkajs,
-    BullMQ jobs),
-    e-mails (nodemailer, with a preview of the HTML in a sandbox that runs no script and fetches
-    nothing), inputs the framework refused (Fastify's schemas, NestJS pipes, Hono's validators),
-    templates rendered (Express's `res.render`, NestJS's `@Render()`, `reply.view()` of
-    `@fastify/view`, Hono's `c.render`), GraphQL
-    operations and resolvers (GraphQL.js 14 to 17, with an alert for a resolver run once per item
-    of a list);
+    BullMQ jobs), e-mails (nodemailer, with a preview of the HTML in a sandbox that runs no script
+    and fetches nothing), inputs the framework refused (Fastify's schemas, NestJS pipes, Hono's
+    validators), templates rendered (Express's `res.render`, NestJS's `@Render()`, `reply.view()`
+    of `@fastify/view`, Hono's `c.render`), GraphQL operations and resolvers (GraphQL.js 14 to 17,
+    with an alert for a resolver run once per item of a list);
+  - calls to language models, seen through `fetch` whatever the SDK (openai, @anthropic-ai/sdk, the
+    AI SDK, LangChain): OpenAI's chat completions and responses, Anthropic, Gemini, Mistral, Groq,
+    OpenRouter, Ollama and any OpenAI-compatible server; the model, the tokens (cached and reasoning
+    ones included), the time to the first chunk of a stream, the tools called, the prompt and the
+    answer, masked; an alert for the same request sent twice, and for a model called once per item
+    of a list;
   - events: the lifecycle of the request and, with `watchEvents(emitter)`, the application's own
     events.
 

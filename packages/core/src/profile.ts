@@ -21,6 +21,8 @@ export type AlertCode =
   | 'duplicate-query'
   | 'slow-query'
   | 'resolver-loop'
+  | 'llm-duplicate'
+  | 'llm-loop'
   | 'event-loop-blocked'
   | 'profiler-overhead'
   | 'unhandled-rejection'
@@ -34,6 +36,8 @@ export const ALERT_CODES: readonly AlertCode[] = [
   'duplicate-query',
   'slow-query',
   'resolver-loop',
+  'llm-duplicate',
+  'llm-loop',
   'event-loop-blocked',
   'profiler-overhead',
   'unhandled-rejection',
@@ -76,6 +80,10 @@ export interface ProfileCounts {
   readonly cacheCalls: number;
   readonly messages: number;
   readonly mails: number;
+  /** Calls to a language model; absent from the profiles of 1.0. */
+  readonly llmCalls?: number;
+  /** Their input and output tokens. */
+  readonly llmTokens?: number;
 }
 
 export interface ProfileSummary {

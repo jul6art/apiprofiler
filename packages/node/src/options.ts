@@ -18,6 +18,7 @@ export type CollectorName =
   | 'validation'
   | 'views'
   | 'graphql'
+  | 'llm'
   | 'events';
 
 /** A request the profiler leaves alone: a path prefix, a pattern of the path, or a function. */

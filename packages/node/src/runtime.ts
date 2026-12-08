@@ -18,6 +18,7 @@ import { watchEventLoop } from './event-loop.ts';
 import { addSnippets } from './exceptions.ts';
 import { watchGraphql } from './graphql.ts';
 import { watchHttpServer } from './http-server.ts';
+import { watchLlmCalls } from './llm.ts';
 import type { ProfilerOptions, ResolvedOptions } from './options.ts';
 import { resolveOptions } from './options.ts';
 import { explainPostgres } from './otel/pg-explain.ts';
@@ -110,6 +111,7 @@ export class Runtime {
       watchProcess(this),
       watchEventLoop(this),
       ...(off.has('graphql') ? [] : [watchGraphql(this)]),
+      ...(off.has('llm') ? [] : [watchLlmCalls(this)]),
     );
     collectConfig(this.projectRoot)
       .then((config) => {
