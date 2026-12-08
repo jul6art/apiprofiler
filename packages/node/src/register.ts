@@ -5,18 +5,25 @@
  */
 import { register } from 'node:module';
 import { createAddHookMessageChannel } from 'import-in-the-middle';
+import { attachBridge, otelMode } from './otel/attach.ts';
 import { installBridge } from './otel/bridge.ts';
 import { start } from './runtime.ts';
 
 const runtime = start();
 
 if (runtime !== undefined) {
+  const mode = otelMode(runtime);
   try {
-    const { registerOptions, waitForAllMessagesAcknowledged } = createAddHookMessageChannel();
-    register('import-in-the-middle/hook.mjs', import.meta.url, registerOptions);
-    if (installBridge(runtime)) await waitForAllMessagesAcknowledged();
+    if (mode === 'attach') {
+      // The application brings its SDK and its instrumentations: join them, add none.
+      attachBridge(runtime);
+    } else if (mode === 'own') {
+      const { registerOptions, waitForAllMessagesAcknowledged } = createAddHookMessageChannel();
+      register('import-in-the-middle/hook.mjs', import.meta.url, registerOptions);
+      if (installBridge(runtime)) await waitForAllMessagesAcknowledged();
+    }
   } catch (error) {
-    runtime.log('the OpenTelemetry instrumentations could not be loaded: reduced mode.');
+    runtime.log('the OpenTelemetry bridge could not be set up: reduced mode.');
     runtime.reportError(error);
   }
 }

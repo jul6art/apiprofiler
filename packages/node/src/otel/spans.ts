@@ -57,7 +57,7 @@ export function categoryOf(
   if (system !== undefined) return CACHE_SYSTEMS.has(system.toLowerCase()) ? 'cache' : 'db';
   if (kind === 'client' && httpMethod(attributes) !== undefined) return 'http-client';
   if (text(attributes, 'messaging.system') !== undefined) return 'queue';
-  if (MIDDLEWARE_SCOPES.test(span.instrumentationScope.name)) return 'middleware';
+  if (MIDDLEWARE_SCOPES.test(scopeName(span))) return 'middleware';
   return 'other';
 }
 
@@ -114,4 +114,15 @@ export function displayName(
     }
   }
   return span.name;
+}
+
+/** The instrumentation scope of a span; SDK 1.x called it the instrumentation library. */
+export function scopeName(span: Pick<ReadableSpan, 'instrumentationScope'>): string {
+  const legacy = span as { instrumentationLibrary?: { name?: string } };
+  return span.instrumentationScope?.name ?? legacy.instrumentationLibrary?.name ?? '';
+}
+
+/** The parent span id; SDK 1.x kept it in parentSpanId. */
+export function parentSpanId(span: Pick<ReadableSpan, 'parentSpanContext'>): string | undefined {
+  return span.parentSpanContext?.spanId ?? (span as { parentSpanId?: string }).parentSpanId;
 }

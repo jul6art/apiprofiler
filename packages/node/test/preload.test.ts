@@ -18,9 +18,10 @@ const APP = fileURLToPath(new URL('./fixtures/app.mjs', import.meta.url));
 async function run(
   scenario: string,
   directory: string,
+  options: { app?: string; env?: Record<string, string> } = {},
 ): Promise<{ code: number | null; stdout: string; stderr: string }> {
-  const child = spawn(process.execPath, ['--import', REGISTER, APP, scenario], {
-    env: { ...process.env, APIPROFILER_DIR: directory, NODE_ENV: 'development' },
+  const child = spawn(process.execPath, ['--import', REGISTER, options.app ?? APP, scenario], {
+    env: { ...process.env, APIPROFILER_DIR: directory, NODE_ENV: 'development', ...options.env },
   });
   let stdout = '';
   let stderr = '';
@@ -122,6 +123,33 @@ describe('the preload', () => {
       expect(error?.frames.find((frame) => frame.app)?.file).toBe(APP);
     } finally {
       await rm(crashDirectory, { recursive: true, force: true });
+    }
+  }, 60_000);
+
+  it('joins the SDK of an application that brings its own, without taking its spans away', async () => {
+    const attachDirectory = await mkdtemp(join(tmpdir(), 'apiprofiler-attach-'));
+    try {
+      const result = await run('', attachDirectory, {
+        app: fileURLToPath(new URL('./fixtures/own-sdk.mjs', import.meta.url)),
+        env: { APIPROFILER_OTEL: 'attach' },
+      });
+      if (result.code !== 0)
+        throw new Error(`The fixture failed (${result.code}):\n${result.stderr}`);
+      const output = JSON.parse(result.stdout) as {
+        registered: boolean;
+        token: string;
+        exported: string[];
+      };
+      expect(output.registered).toBe(true);
+      expect(output.exported).toEqual(expect.arrayContaining(['GET', 'pg.query:SELECT postgres']));
+      const profile = await read(new FileStorage({ directory: attachDirectory }), output.token);
+      expect(
+        (profile.collectors['db'] as DbCollector).queries.map((query) => query.statement),
+      ).toEqual(['SELECT 1 AS one', 'SELECT 2 AS two']);
+      expect(profile.spans[0]?.name).toBe('GET /orders');
+      expect(result.stderr).toContain("joined the application's OpenTelemetry tracer provider");
+    } finally {
+      await rm(attachDirectory, { recursive: true, force: true });
     }
   }, 60_000);
 });

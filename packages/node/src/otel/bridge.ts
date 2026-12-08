@@ -12,6 +12,7 @@ import { UndiciInstrumentation } from '@opentelemetry/instrumentation-undici';
 import { TracerProvider } from '@opentelemetry/sdk-trace';
 import { isIgnored } from '../options.ts';
 import type { Runtime } from '../runtime.ts';
+import { useProcessor, warnOnForeignProvider } from './attach.ts';
 import { ProfileSpanProcessor } from './processor.ts';
 import { LINKED_LINK_ATTRIBUTE, LINKED_TOKEN_ATTRIBUTE, rawHeader } from './spans.ts';
 
@@ -32,12 +33,8 @@ export function installBridge(runtime: Runtime): boolean {
   context.setGlobalContextManager(new AsyncLocalStorageContextManager().enable());
   propagation.setGlobalPropagator(new W3CTraceContextPropagator());
 
-  runtime.spans = {
-    activeProfile: () => processor.activeProfile(),
-    activeSpanId: () => trace.getActiveSpan()?.spanContext().spanId,
-    openSpans: (profile) => processor.openSpans(profile),
-  };
-  runtime.modes.add('opentelemetry');
+  useProcessor(runtime, processor, 'opentelemetry');
+  warnOnForeignProvider(runtime);
 
   registerInstrumentations({
     tracerProvider: provider,

@@ -17,6 +17,8 @@ import {
   LINKED_LINK_ATTRIBUTE,
   LINKED_TOKEN_ATTRIBUTE,
   number,
+  parentSpanId,
+  scopeName,
   text,
 } from './spans.ts';
 
@@ -122,10 +124,11 @@ export class ProfileSpanProcessor implements SpanProcessor {
   #profileFor(span: Span): { profile: ActiveProfile | null; owns: boolean } | undefined {
     const runtime = this.#runtime;
     const parent = span.parentSpanContext;
-    const parentEntry = parent === undefined ? undefined : this.#spans.get(parent.spanId);
+    const parentId = parentSpanId(span);
+    const parentEntry = parentId === undefined ? undefined : this.#spans.get(parentId);
     const traceId = span.spanContext().traceId;
 
-    if (span.kind === SpanKind.SERVER && span.instrumentationScope.name === HTTP_SCOPE) {
+    if (span.kind === SpanKind.SERVER && scopeName(span) === HTTP_SCOPE) {
       // The diagnostics channel opened the request profile and made it current.
       const candidate = runtime.context.getStore();
       if (candidate === undefined || !candidate.isOpen || this.#rooted.has(candidate)) {
@@ -168,7 +171,7 @@ export class ProfileSpanProcessor implements SpanProcessor {
     const startTime = entry.start;
     const durationMs = hrToMs(span.duration);
     const attributes = span.attributes;
-    const parentId = span.parentSpanContext?.spanId ?? null;
+    const parentId = parentSpanId(span) ?? null;
     const failed = span.status.code === SpanStatusCode.ERROR;
     const error = failed ? (span.status.message ?? exceptionMessage(span)) : exceptionMessage(span);
     const category = categoryOf(span);
