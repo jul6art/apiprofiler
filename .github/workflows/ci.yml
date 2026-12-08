@@ -53,8 +53,13 @@ jobs:
       - run: npm run smoke
 
   bench:
-    name: Latency bench
+    name: Latency bench (${{ matrix.app }})
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # The shop demo (Express and Postgres), and a small app on each other adapter.
+        app: [shop, fastify, nestjs, hono]
     steps:
       - uses: actions/checkout@v7
         with:
@@ -67,10 +72,12 @@ jobs:
       - run: npm run build
       # Shared runners are noisy: the job fails on a gross regression only (the profiler more
       # than doubling the latency); the figures go to the run's summary.
-      - run: |
+      - env:
+          APP: ${{ matrix.app }}
+        run: |
           set +e
-          node bench/latency.mjs --requests 600 --max-overhead 100 > bench.txt
+          node bench/latency.mjs --app "$APP" --requests 600 --max-overhead 100 > bench.txt
           status=$?
           cat bench.txt
-          { echo '```'; cat bench.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          { echo "### $APP"; echo '```'; cat bench.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
           exit $status

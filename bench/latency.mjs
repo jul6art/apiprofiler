@@ -1,8 +1,10 @@
-// Median latency the profiler adds to the requests of the shop demo: the same requests, one at
+// Median latency the profiler adds to the requests of an application: the same requests, one at
 // a time, against the app with the profiler off, with the adapter alone, and under apiprofiler
 // dev. A short pause between requests leaves the work done after each response (building and
-// writing the profile) out of the next one, as in development. Usage:
-//   node bench/latency.mjs [--requests 1500] [--pause 2] [--max-overhead 5]
+// writing the profile) out of the next one, as in development. The app is the shop demo
+// (Express and Postgres), or a small one on Fastify, NestJS or Hono, its data in memory. Usage:
+//   node bench/latency.mjs [--app shop|fastify|nestjs|hono] [--requests 1500] [--pause 2]
+//     [--max-overhead 5]
 import { spawn } from 'node:child_process';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -16,17 +18,45 @@ const { values } = parseArgs({
     warmup: { type: 'string', default: '300' },
     pause: { type: 'string', default: '2' },
     'max-overhead': { type: 'string', default: '5' },
+    app: { type: 'string', default: 'shop' },
   },
 });
+const APPS = {
+  shop: {
+    file: 'examples/shop/server.mjs',
+    ready: 'Shop demo on',
+    paths: ['/api/orders/3', '/api/orders', '/api/weather'],
+  },
+  fastify: {
+    file: 'bench/apps/fastify.mjs',
+    ready: 'Bench app',
+    paths: ['/api/orders/3', '/api/orders'],
+  },
+  nestjs: {
+    file: 'bench/apps/nestjs.mjs',
+    ready: 'Bench app',
+    paths: ['/api/orders/3', '/api/orders'],
+  },
+  hono: {
+    file: 'bench/apps/hono.mjs',
+    ready: 'Bench app',
+    paths: ['/api/orders/3', '/api/orders'],
+  },
+};
+const APP = APPS[values.app];
+if (APP === undefined) {
+  console.error(`Unknown app ${values.app}: ${Object.keys(APPS).join(', ')}.`);
+  process.exit(2);
+}
 const REQUESTS = Number(values.requests);
 const WARMUP = Number(values.warmup);
 const MAX_OVERHEAD = Number(values['max-overhead']);
 const PAUSE = Number(values.pause);
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const root = fileURLToPath(new URL('..', import.meta.url));
-const server = join(root, 'examples/shop/server.mjs');
+const server = join(root, APP.file);
 const cli = join(root, 'packages/cli/bin/apiprofiler.js');
-const PATHS = ['/api/orders/3', '/api/orders', '/api/weather'];
+const PATHS = APP.paths;
 
 // baseline: the profiler off; reduced: the adapter alone, without the preload; profiled: apiprofiler dev.
 async function start(mode, port, directory) {
@@ -46,7 +76,7 @@ async function start(mode, port, directory) {
     let output = '';
     child.stderr.on('data', (chunk) => {
       output += String(chunk);
-      if (output.includes('Shop demo on')) resolve();
+      if (output.includes(APP.ready)) resolve();
     });
     child.on('exit', (code) => reject(new Error(`The server stopped (${code}):\n${output}`)));
   });

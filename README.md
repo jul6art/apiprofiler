@@ -148,7 +148,8 @@ the preload then leaves its libraries alone.
 under a millisecond (the database is in memory), and the full profiler adds 0.15 to 0.3 ms to each,
 mostly in the OpenTelemetry instrumentations: far over the 5 % the project aims at, on requests that
 short. On a 20 ms request, 0.3 ms would be 1.5 %. Nothing is written to disk before the response is
-sent.
+sent. `npm run bench -- --app fastify` (or `nestjs`, `hono`) measures the same on a small app of
+each other adapter, its data in memory: 0.1 to 0.3 ms as well. The CI runs the four.
 
 ## How it compares
 
