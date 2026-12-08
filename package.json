@@ -20,7 +20,8 @@
     "test": "vitest run",
     "check": "biome ci . && tsc -b && vitest run",
     "demo": "tsc -b && apiprofiler dev -- node examples/shop/server.mjs",
-    "bench": "tsc -b && node bench/latency.mjs"
+    "bench": "tsc -b && node bench/latency.mjs",
+    "smoke": "tsc -b && node scripts/smoke.mjs"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.10",

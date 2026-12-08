@@ -32,6 +32,26 @@ jobs:
       - run: npm ci
       - run: npm run check
 
+  smoke:
+    name: Packages on Node ${{ matrix.node }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        node: ["22.15.0", "24"]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+      - run: npm ci
+      # Packs the packages, installs them in a new Express project and runs init, dev, the UI
+      # and the MCP server there, as a user would.
+      - run: npm run smoke
+
   bench:
     name: Latency bench
     runs-on: ubuntu-latest
