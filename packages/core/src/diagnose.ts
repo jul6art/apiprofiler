@@ -8,6 +8,7 @@ import type {
   LogsCollector,
   PerformanceCollector,
   QueryRecord,
+  TranslationCollector,
 } from './collectors.ts';
 import type { Alert, AlertCode, CodeLocation, CustomAlertCode } from './profile.ts';
 import { ALERT_CODES } from './profile.ts';
@@ -43,6 +44,7 @@ export interface DiagnoseInput {
   readonly db?: DbCollector | undefined;
   readonly graphql?: GraphqlCollector | undefined;
   readonly llm?: LlmCollector | undefined;
+  readonly translation?: TranslationCollector | undefined;
   readonly logs?: LogsCollector | undefined;
   readonly exception?: ExceptionCollector | undefined;
   readonly performance?: PerformanceCollector | undefined;
@@ -71,6 +73,22 @@ export function diagnose(
   alerts.push(...detectResolverLoops(input.graphql?.resolvers ?? [], thresholds));
   alerts.push(...detectLlmDuplicates(input.llm?.calls ?? []));
   alerts.push(...detectLlmLoops(input.llm?.calls ?? [], thresholds));
+  const missing = (input.translation?.messages ?? []).filter(
+    (message) => message.status === 'missing',
+  );
+  if (missing.length > 0) {
+    const locales = [...new Set(missing.map((message) => message.locale ?? '?'))];
+    alerts.push({
+      code: 'missing-translation',
+      severity: 'warning',
+      message: `${plural(missing.length, 'translation key', 'translation keys')} missing in ${locales.join(', ')}: the reader sees the key instead of a text.`,
+      evidence: {
+        count: missing.length,
+        locales,
+        keys: missing.slice(0, MAX_EVIDENCE_ITEMS).map((message) => message.key),
+      },
+    });
+  }
 
   for (const block of input.performance?.eventLoop.blocks ?? []) {
     if (block.durationMs < thresholds.eventLoopBlockMs) continue;

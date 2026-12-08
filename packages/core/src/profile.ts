@@ -25,6 +25,7 @@ export type AlertCode =
   | 'resolver-loop'
   | 'llm-duplicate'
   | 'llm-loop'
+  | 'missing-translation'
   | 'event-loop-blocked'
   | 'profiler-overhead'
   | 'unhandled-rejection'
@@ -40,6 +41,7 @@ export const ALERT_CODES: readonly AlertCode[] = [
   'resolver-loop',
   'llm-duplicate',
   'llm-loop',
+  'missing-translation',
   'event-loop-blocked',
   'profiler-overhead',
   'unhandled-rejection',
@@ -85,6 +87,9 @@ export interface ProfileCounts {
   readonly cacheCalls: number;
   readonly messages: number;
   readonly mails: number;
+  /** Translation keys used, and those missing in the locale asked for; absent before 1.1. */
+  readonly translations?: number;
+  readonly missingTranslations?: number;
   /** Messages of realtime connections, received and sent; absent before 1.1. */
   readonly realtime?: number;
   /** Notifications sent through a provider's API (SMS, chat, push, e-mail); absent before 1.1. */

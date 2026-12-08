@@ -50,6 +50,7 @@ export const PANELS: readonly string[] = [
   'notifier',
   'validation',
   'serializer',
+  'translation',
   'views',
   'graphql',
   'llm',
@@ -474,6 +475,9 @@ function otherCounts(counts: ProfileCounts): string {
     counts.cacheCalls > 0 ? plural(counts.cacheCalls, 'cache call') : '',
     counts.messages > 0 ? `${plural(counts.messages, 'message')} sent` : '',
     counts.mails > 0 ? plural(counts.mails, 'e-mail') : '',
+    (counts.missingTranslations ?? 0) > 0
+      ? `${plural(counts.missingTranslations ?? 0, 'missing translation')}`
+      : '',
     (counts.realtime ?? 0) > 0 ? plural(counts.realtime ?? 0, 'realtime message') : '',
     (counts.notifications ?? 0) > 0 ? plural(counts.notifications ?? 0, 'notification') : '',
     (counts.llmCalls ?? 0) > 0
@@ -538,6 +542,8 @@ const LIST_KEYS = [
   'renders',
   'routes',
   'resolvers',
+  'serializations',
+  'notifications',
   'events',
 ];
 

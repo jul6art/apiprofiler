@@ -43,6 +43,8 @@ import type {
   SecurityCollector,
   SerializationRecord,
   SerializerCollector,
+  TranslationCollector,
+  TranslationRecord,
   ValidationCollector,
   ValidationFailure,
   ViewsCollector,
@@ -238,6 +240,14 @@ export interface GraphqlResolverInput {
   readonly startTime: number;
   readonly durationMs: number;
   readonly error?: string;
+}
+
+export interface TranslationInput {
+  readonly key: string;
+  readonly namespace?: string;
+  readonly locale?: string;
+  readonly usedLocale?: string;
+  readonly status: TranslationRecord['status'];
 }
 
 export interface SerializationInput extends Omit<SerializationRecord, 'start'> {
@@ -626,6 +636,7 @@ export class ActiveProfile {
   readonly #llmCalls: LlmCall[] = [];
   readonly #realtime: RealtimeRecord[] = [];
   readonly #serializations: SerializationRecord[] = [];
+  readonly #translations = new Map<string, TranslationRecord>();
   readonly #graphqlResolvers: GraphqlResolver[] = [];
   readonly #validation: ValidationFailure[] = [];
   readonly #blocks: EventLoopBlock[] = [];
@@ -756,6 +767,28 @@ export class ActiveProfile {
             }),
         ...(answer === undefined ? {} : { answer: answer.slice(0, limit) }),
         ...(answer !== undefined && answer.length > limit ? { truncated: true } : {}),
+      });
+    });
+  }
+
+  /** A translation key used: counted once per key, locale and outcome. */
+  addTranslation(input: TranslationInput): void {
+    this.#record(() => {
+      const id = `${input.status} ${input.locale ?? ''} ${input.namespace ?? ''} ${input.key}`;
+      const known = this.#translations.get(id);
+      if (known !== undefined) {
+        this.#translations.set(id, { ...known, count: known.count + 1 });
+        return;
+      }
+      if (!this.#hasRoom('translation', this.#translations.size, 1000)) return;
+      this.#translations.set(id, {
+        key: input.key.slice(0, 300),
+        ...(input.namespace === undefined ? {} : { namespace: input.namespace }),
+        ...(input.locale === undefined ? {} : { locale: input.locale }),
+        ...(input.usedLocale === undefined ? {} : { usedLocale: input.usedLocale }),
+        status: input.status,
+        count: 1,
+        start: this.offset(),
       });
     });
   }
@@ -1271,6 +1304,26 @@ export class ActiveProfile {
       const notifier: NotifierCollector = { notifications };
       collectors['notifier'] = notifier;
     }
+    const translations = [...this.#translations.values()];
+    if (translations.length > 0) {
+      const order = { missing: 0, fallback: 1, found: 2 };
+      const locales = new Map<string, number>();
+      for (const message of translations) {
+        if (message.locale !== undefined)
+          locales.set(message.locale, (locales.get(message.locale) ?? 0) + message.count);
+      }
+      const [locale] = [...locales].sort((a, b) => b[1] - a[1])[0] ?? [];
+      const translation: TranslationCollector = withDropped(
+        {
+          ...(locale === undefined ? {} : { locale }),
+          messages: translations.sort(
+            (a, b) => order[a.status] - order[b.status] || a.key.localeCompare(b.key),
+          ),
+        },
+        this.#dropped['translation'],
+      );
+      collectors['translation'] = translation;
+    }
     if (this.#serializations.length > 0) {
       const serializer: SerializerCollector = { serializations: this.#serializations };
       collectors['serializer'] = serializer;
@@ -1366,6 +1419,9 @@ export class ActiveProfile {
           ? {}
           : { graphql: collectors['graphql'] as GraphqlCollector }),
         ...(collectors['llm'] === undefined ? {} : { llm: collectors['llm'] as LlmCollector }),
+        ...(collectors['translation'] === undefined
+          ? {}
+          : { translation: collectors['translation'] as TranslationCollector }),
         logs,
         exception,
         performance: performanceData,
@@ -1391,6 +1447,14 @@ export class ActiveProfile {
       messages: this.#messages.length + (this.#dropped['messages'] ?? 0),
       mails: this.#mails.length + (this.#dropped['mails'] ?? 0),
       ...(notifications.length === 0 ? {} : { notifications: notifications.length }),
+      ...(this.#translations.size === 0
+        ? {}
+        : {
+            translations: this.#translations.size,
+            missingTranslations: [...this.#translations.values()].filter(
+              (message) => message.status === 'missing',
+            ).length,
+          }),
       ...(this.#realtime.length === 0
         ? {}
         : { realtime: this.#realtime.length + (this.#dropped['realtime'] ?? 0) }),

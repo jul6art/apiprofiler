@@ -20,6 +20,7 @@ export type CollectorName =
   | 'notifier'
   | 'validation'
   | 'views'
+  | 'translation'
   | 'graphql'
   | 'llm'
   | 'events';

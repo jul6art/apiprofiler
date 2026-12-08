@@ -86,6 +86,8 @@ rendered from a template and an e-mail.
     validators), templates rendered (Express's `res.render`, NestJS's `@Render()`, `reply.view()`
     of `@fastify/view`, Hono's `c.render`), GraphQL operations and resolvers (GraphQL.js 14 to 17,
     with an alert for a resolver run once per item of a list);
+  - translation: the i18next keys a request used, found, fallen back to another locale or missing,
+    with an alert for the missing ones;
   - the serialization of the response: JSON.stringify, Fastify's response schemas
     (fast-json-stringify), NestJS's `ClassSerializerInterceptor`; the value, its size, the time;
   - realtime: the Socket.IO events a request or a handler sends, with their rooms; each event

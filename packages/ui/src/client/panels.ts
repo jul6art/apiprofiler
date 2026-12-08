@@ -31,6 +31,7 @@ import type {
   SecurityCollector,
   SerializerCollector,
   SpanRecord,
+  TranslationCollector,
   ValidationCollector,
   ViewsCollector,
 } from '@apiprofiler/core';
@@ -86,6 +87,7 @@ const BUILT_IN = new Set([
   'notifier',
   'validation',
   'serializer',
+  'translation',
   'views',
   'graphql',
   'llm',
@@ -116,6 +118,7 @@ export function panelsOf(profile: Profile): Panel[] {
   const notifier = collectors['notifier'] as NotifierCollector | undefined;
   const realtime = collectors['realtime'] as RealtimeCollector | undefined;
   const serializer = collectors['serializer'] as SerializerCollector | undefined;
+  const translation = collectors['translation'] as TranslationCollector | undefined;
   // The lifecycle of the request: the middlewares, hooks and guards of the framework, in order.
   const lifecycle = profile.spans
     .filter((span) => span.category === 'middleware')
@@ -285,6 +288,21 @@ export function panelsOf(profile: Profile): Panel[] {
                 : {}),
             empty: false,
             render: () => graphqlPanel(profile, graphql),
+          },
+        ]),
+    ...(translation === undefined
+      ? []
+      : [
+          {
+            id: 'translation',
+            title: 'Translation',
+            icon: 'translation',
+            badge: String(translation.messages.length),
+            ...(translation.messages.some((message) => message.status === 'missing')
+              ? { badgeClass: 'count-warn' }
+              : {}),
+            empty: false,
+            render: () => translationPanel(translation),
           },
         ]),
     ...(serializer === undefined
@@ -1544,6 +1562,53 @@ function llmPanel(profile: Profile, llm: LlmCollector): Child {
       'p',
       { class: 'hint' },
       'Calls seen through fetch, whatever the SDK; a stream counts its tokens only when the provider sends them (OpenAI: stream_options.include_usage). Prompts and answers are kept like bodies, masked.',
+    ),
+  ];
+}
+
+function translationPanel(translation: TranslationCollector): Child {
+  const count = (status: string): number =>
+    translation.messages.filter((message) => message.status === status).length;
+  return [
+    h(
+      'div',
+      { class: 'kpis' },
+      kpi(translation.locale ?? '–', 'Locale'),
+      kpi(String(count('found')), 'Found'),
+      kpi(String(count('fallback')), 'Fallback'),
+      kpi(String(count('missing')), 'Missing', count('missing') > 0 ? 'warn' : ''),
+    ),
+    dropped(translation.dropped, 'key'),
+    dataTable(
+      ['Status', 'Locale', 'Namespace', 'Key', 'Used'],
+      translation.messages.map((message) =>
+        h(
+          'tr',
+          {},
+          h(
+            'td',
+            {},
+            h(
+              'span',
+              {
+                class:
+                  message.status === 'missing'
+                    ? 'tag tag-error'
+                    : message.status === 'found'
+                      ? 'tag tag-ok'
+                      : 'tag',
+              },
+              message.status === 'fallback'
+                ? `fallback to ${message.usedLocale ?? '?'}`
+                : message.status,
+            ),
+          ),
+          h('td', {}, message.locale ?? '–'),
+          h('td', {}, message.namespace ?? '–'),
+          h('td', {}, chip(message.key, 'Copy the key')),
+          h('td', { class: 'num' }, `${message.count}×`),
+        ),
+      ),
     ),
   ];
 }

@@ -52,6 +52,7 @@
     "graphql": "^16.15.0",
     "graphql17": "npm:graphql@^17.1.0",
     "hono": "5.0.0",
+    "i18next": "27.2.11",
     "ioredis": "5.8.2",
     "knex": "^3.3.0",
     "memcached": "^2.2.2",

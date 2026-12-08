@@ -35,6 +35,7 @@ import type { Runtime } from '../runtime.ts';
 import { useProcessor, warnOnForeignProvider } from './attach.ts';
 import { BullmqInstrumentation } from './bullmq.ts';
 import { CacheManagerInstrumentation } from './cache-manager.ts';
+import { I18nextInstrumentation } from './i18next.ts';
 import { ProfileLogProcessor } from './logs.ts';
 import { NodemailerInstrumentation } from './nodemailer.ts';
 import { PassportInstrumentation } from './passport.ts';
@@ -142,6 +143,8 @@ function instrumentations(runtime: Runtime): Instrumentation[] {
     // Socket.IO: each event received opens a profile; the realtime panel lists them, and the sent ones.
     ...unless('realtime', () => [new SocketIoInstrumentation()]),
     ...unless('mails', () => [new NodemailerInstrumentation(runtime)]),
+    // The keys of the translation panel.
+    ...unless('translation', () => [new I18nextInstrumentation()]),
     // The authentication strategies of the security panel.
     ...unless('security', () => [new PassportInstrumentation()]),
     // The lifecycle of a request, in the timeline: middlewares and handlers, hooks, guards.

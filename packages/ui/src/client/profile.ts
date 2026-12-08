@@ -365,6 +365,7 @@ function panelOfAlert(code: string): string | undefined {
   if (code === 'n+1' || code === 'duplicate-query' || code === 'slow-query') return 'db';
   if (code === 'resolver-loop') return 'graphql';
   if (code === 'llm-duplicate' || code === 'llm-loop') return 'llm';
+  if (code === 'missing-translation') return 'translation';
   // A custom collector's alert: its name, a slash, its code.
   if (code.includes('/')) return `custom-${code.split('/')[0]}`;
   if (code === 'error-log' || code === 'deprecation') return 'logs';

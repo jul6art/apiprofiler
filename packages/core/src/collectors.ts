@@ -103,6 +103,28 @@ export interface HttpCallRecord {
   readonly profileLink?: string;
 }
 
+/** A translation key a request used, once per key, locale and outcome, with its count. */
+export interface TranslationRecord {
+  readonly key: string;
+  readonly namespace?: string;
+  /** The locale asked for. */
+  readonly locale?: string;
+  /** The locale the text came from, when it fell back to another. */
+  readonly usedLocale?: string;
+  readonly status: 'found' | 'fallback' | 'missing';
+  readonly count: number;
+  /** When the key was first used. */
+  readonly start: number;
+}
+
+export interface TranslationCollector {
+  /** The locale most asked for. */
+  readonly locale?: string;
+  /** Missing first, then fallbacks, then found, each by key. */
+  readonly messages: readonly TranslationRecord[];
+  readonly dropped?: number;
+}
+
 /** The serialization of a response: what turned the handler's value into the body. */
 export interface SerializationRecord {
   /** `JSON.stringify`, `fast-json-stringify` (a Fastify response schema), `class-transformer`… */
@@ -557,6 +579,7 @@ export interface BuiltInCollectors {
   readonly notifier?: NotifierCollector;
   readonly realtime?: RealtimeCollector;
   readonly serializer?: SerializerCollector;
+  readonly translation?: TranslationCollector;
 }
 
 /** Names of the built-in panels, in display order. */
@@ -578,6 +601,7 @@ export const BUILT_IN_PANELS: readonly (keyof BuiltInCollectors)[] = [
   'notifier',
   'validation',
   'serializer',
+  'translation',
   'views',
   'graphql',
   'llm',

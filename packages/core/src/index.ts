@@ -50,6 +50,8 @@ export type {
   SerializationRecord,
   SerializerCollector,
   StackFrame,
+  TranslationCollector,
+  TranslationRecord,
   ValidationCollector,
   ValidationFailure,
   ViewsCollector,
@@ -122,6 +124,7 @@ export type {
   SerializationInput,
   ServerTimingPart,
   SpanInput,
+  TranslationInput,
   ValidationInput,
 } from './recorder.ts';
 export { ActiveProfile, DEFAULT_LIMITS, Recorder } from './recorder.ts';
