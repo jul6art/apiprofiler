@@ -2,6 +2,24 @@ import type { IncomingMessage } from 'node:http';
 import type { ProfileStorage, RedactOptions, Retention, Thresholds } from '@apiprofiler/core';
 import { DEFAULT_ALLOWED_HOSTS } from '@apiprofiler/core';
 
+/** The panels that can be turned off; the request and the timeline cannot. */
+export type CollectorName =
+  | 'exception'
+  | 'logs'
+  | 'db'
+  | 'httpClient'
+  | 'dump'
+  | 'config'
+  | 'routing'
+  | 'security'
+  | 'cache'
+  | 'messages'
+  | 'mails'
+  | 'validation'
+  | 'views'
+  | 'graphql'
+  | 'events';
+
 /** A request the profiler leaves alone: a path prefix, a pattern of the path, or a function. */
 export type IgnoreRule = string | RegExp | ((request: IncomingMessage) => boolean);
 
@@ -41,6 +59,11 @@ export interface ProfilerOptions {
    * set by `?access_token=<token>`. Defaults to APIPROFILER_TOKEN; required in production.
    */
   readonly accessToken?: string;
+  /**
+   * Panels to turn off, as in `{ graphql: false, cache: false }`: nothing is collected for them,
+   * and the preload does not instrument their libraries. All are on by default.
+   */
+  readonly collectors?: Partial<Readonly<Record<CollectorName, boolean>>>;
   readonly mcp?: {
     /**
      * Offer the MCP action tools, off by default: replay_request sends a recorded request again,
@@ -67,6 +90,8 @@ export interface ResolvedOptions {
   readonly service: string | undefined;
   readonly accessToken: string | undefined;
   readonly mcpActions: boolean;
+  /** The panels turned off. */
+  readonly disabledCollectors: readonly CollectorName[];
 }
 
 export const DEFAULT_PATH = '/_profiler';
@@ -145,6 +170,9 @@ export function resolveOptions(
     getUser: options.getUser ?? ((request) => (request as { user?: unknown }).user),
     service: options.service,
     accessToken: options.accessToken ?? (env['APIPROFILER_TOKEN'] || undefined),
+    disabledCollectors: Object.entries(options.collectors ?? {})
+      .filter(([, on]) => on === false)
+      .map(([name]) => name as CollectorName),
     mcpActions:
       env['APIPROFILER_MCP_ACTIONS'] === undefined || env['APIPROFILER_MCP_ACTIONS'] === ''
         ? (options.mcp?.actions ?? false)

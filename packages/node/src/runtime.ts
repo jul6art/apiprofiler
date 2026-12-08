@@ -103,12 +103,13 @@ export class Runtime {
 
   /** Starts the collection: diagnostics channels, console, process events, event loop. */
   watch(): void {
+    const off = new Set(this.options.disabledCollectors);
     this.#disposers.push(
       watchHttpServer(this),
-      watchConsole(this),
+      ...(off.has('logs') ? [] : [watchConsole(this)]),
       watchProcess(this),
       watchEventLoop(this),
-      watchGraphql(this),
+      ...(off.has('graphql') ? [] : [watchGraphql(this)]),
     );
     collectConfig(this.projectRoot)
       .then((config) => {
@@ -219,6 +220,7 @@ export class Runtime {
       redact: this.options.redact,
       thresholds: this.options.thresholds,
       limits: { bodyBytes: this.options.maxBodyBytes },
+      disabledCollectors: this.options.disabledCollectors,
       config: () => this.#configFor(),
       beforeWrite: (profile) => addSnippets(profile),
       onError: (error) => this.reportError(error),

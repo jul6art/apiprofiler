@@ -71,3 +71,13 @@ describe('ignore rules', () => {
     expect(resolveOptions({}, { APIPROFILER_PORT: 'nope' }).port).toBe(7357);
   });
 });
+
+describe('the collectors option', () => {
+  it('lists the panels turned off', () => {
+    expect(resolveOptions({}, {}).disabledCollectors).toEqual([]);
+    expect(
+      resolveOptions({ collectors: { graphql: false, cache: false, db: true } }, {})
+        .disabledCollectors,
+    ).toEqual(['graphql', 'cache']);
+  });
+});

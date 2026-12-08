@@ -4,6 +4,25 @@ import { isProfileToken, REDACTED } from '../src/index.ts';
 import { APP, createTestRecorder } from './helpers.ts';
 
 describe('Recorder', () => {
+  it('neither collects nor writes the panels turned off', async () => {
+    const { recorder, storage } = createTestRecorder({ disabledCollectors: ['db', 'security'] });
+    const profile = recorder.open({ type: 'request' });
+    profile.setRequest({ method: 'GET', url: '/orders', headers: {} });
+    profile.addQuery({ system: 'postgresql', statement: 'SELECT 1', startTime: 0, durationMs: 1 });
+    profile.setUser({ id: 7, username: 'ada' });
+    profile.addLog({ level: 'warn', message: 'kept', source: 'console' });
+    profile.setResponse({ status: 200, headers: {} });
+    profile.end();
+    await recorder.flush();
+    const stored = await storage.read(profile.token);
+    expect(stored?.collectors['db']).toBeUndefined();
+    expect(stored?.collectors['security']).toBeUndefined();
+    expect(stored?.collectors['logs']).toMatchObject({ entries: [{ message: 'kept' }] });
+    expect(stored?.summary.counts.queries).toBe(0);
+    expect(stored?.summary.user).toBeUndefined();
+    expect(stored?.collectors['request']).toBeDefined();
+  });
+
   it('writes a request profile with its summary, after the current tick', async () => {
     const { recorder, storage, clock } = createTestRecorder();
     const profile = recorder.open({ type: 'request' });

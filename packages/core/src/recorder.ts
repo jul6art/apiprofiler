@@ -117,6 +117,8 @@ export interface RecorderOptions {
   /** How long a finished profile waits for its open spans, in milliseconds. */
   readonly settleTimeoutMs?: number;
   readonly generateToken?: TokenGenerator;
+  /** Panels not to collect nor write: `graphql`, `cache`… The request and the timeline stay. */
+  readonly disabledCollectors?: readonly string[];
   /** Monotonic clock in milliseconds. Defaults to `performance.now`. */
   readonly now?: () => number;
   /** Epoch time of `now() === 0`. Defaults to `performance.timeOrigin`. */
@@ -302,6 +304,8 @@ export class Recorder {
   readonly redactor: Redactor;
   readonly limits: Limits;
   readonly thresholds: Thresholds;
+  /** Panels turned off. */
+  readonly disabled: ReadonlySet<string>;
   readonly #options: RecorderOptions;
   readonly #now: () => number;
   readonly #timeOrigin: number;
@@ -320,6 +324,11 @@ export class Recorder {
     this.redactor = createRedactor(options.redact);
     this.limits = { ...DEFAULT_LIMITS, ...options.limits };
     this.thresholds = { ...DEFAULT_THRESHOLDS, ...options.thresholds };
+    this.disabled = new Set(
+      (options.disabledCollectors ?? []).filter(
+        (name) => name !== 'request' && name !== 'performance',
+      ),
+    );
     this.#now = options.now ?? (() => performance.now());
     this.#timeOrigin = options.timeOrigin ?? performance.timeOrigin;
     this.#generateToken = options.generateToken ?? generateToken;
@@ -1050,6 +1059,8 @@ export class ActiveProfile {
       collectors[name] = custom;
     }
 
+    for (const name of this.#recorder.disabled) delete collectors[name];
+
     // Only the time spent while the profile was open counts: this build runs after the
     // response is sent and adds nothing to the request.
     const alerts: Alert[] = diagnose(
@@ -1103,7 +1114,9 @@ export class ActiveProfile {
         ...(request?.ip === undefined ? {} : { ip: request.ip }),
         ...(this.name === undefined ? {} : { name: this.name }),
         ...(this.exitCode === undefined ? {} : { exitCode: this.exitCode }),
-        ...(this.#security === undefined ? {} : { user: this.#security.label }),
+        ...(this.#security === undefined || this.#recorder.disabled.has('security')
+          ? {}
+          : { user: this.#security.label }),
         ...(this.redirectedFrom === undefined ? {} : { redirectedFrom: this.redirectedFrom }),
         counts,
         alerts: alertCodes(alerts),
@@ -1149,6 +1162,7 @@ export class ActiveProfile {
   }
 
   #hasRoom(collector: string, length: number, limit: number): boolean {
+    if (this.#recorder.disabled.has(collector)) return false;
     if (length < limit) return true;
     this.#dropped[collector] = (this.#dropped[collector] ?? 0) + 1;
     return false;

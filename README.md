@@ -134,7 +134,8 @@ Next: the first release on npm.
 
 Options are optional: an `apiprofiler.config.ts` at the root of the project (or `.mjs`, `.json`…),
 or the adapter's call, sets the path, the ignored requests, body capture, redaction, the editor of
-the links, the allowed hosts and the rest.
+the links, the allowed hosts and the rest; `collectors: { graphql: false }` turns a panel off, and
+the preload then leaves its libraries alone.
 
 ## Requirements
 

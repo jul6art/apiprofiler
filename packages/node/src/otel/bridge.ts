@@ -27,6 +27,7 @@ import { WinstonInstrumentation } from '@opentelemetry/instrumentation-winston';
 import { LoggerProvider } from '@opentelemetry/sdk-logs';
 import { TracerProvider } from '@opentelemetry/sdk-trace';
 import { PrismaInstrumentation } from '@prisma/instrumentation';
+import type { CollectorName } from '../options.ts';
 import { isIgnored } from '../options.ts';
 import type { Runtime } from '../runtime.ts';
 import { useProcessor, warnOnForeignProvider } from './attach.ts';
@@ -76,6 +77,10 @@ export function installBridge(runtime: Runtime): boolean {
 }
 
 function instrumentations(runtime: Runtime): Instrumentation[] {
+  // A panel turned off gets no instrumentation: built, an instrumentation patches its library.
+  const off = new Set(runtime.options.disabledCollectors);
+  const unless = (collector: CollectorName, make: () => Instrumentation[]): Instrumentation[] =>
+    off.has(collector) ? [] : make();
   return guarded(runtime, [
     new HttpInstrumentation({
       ignoreIncomingRequestHook: (request: IncomingMessage) => {
@@ -92,34 +97,43 @@ function instrumentations(runtime: Runtime): Instrumentation[] {
         linkProfile(span, headers['x-debug-token'], headers['x-debug-token-link']);
       },
     }),
-    new UndiciInstrumentation({
-      responseHook: (span, { response }) => {
-        linkProfile(
-          span,
-          rawHeader(response.headers, 'x-debug-token'),
-          rawHeader(response.headers, 'x-debug-token-link'),
-        );
-      },
-    }),
-    new PgInstrumentation({ enhancedDatabaseReporting: true }),
-    new PgPoolInstrumentation(),
-    new MySQL2Instrumentation(),
-    new MongoDBInstrumentation(),
-    new OracleInstrumentation(),
-    // ORMs over a driver: their spans wrap the driver's, which the database panel keeps.
-    new KnexInstrumentation(),
-    // Prisma 6 runs its queries in its engine, seen only here; Prisma 7 goes through a driver.
-    new PrismaInstrumentation() as unknown as Instrumentation,
-    // Cache stores and message brokers: the cache and messages panels.
+    ...unless('httpClient', () => [
+      new UndiciInstrumentation({
+        responseHook: (span, { response }) => {
+          linkProfile(
+            span,
+            rawHeader(response.headers, 'x-debug-token'),
+            rawHeader(response.headers, 'x-debug-token-link'),
+          );
+        },
+      }),
+    ]),
+    ...unless('db', () => [
+      new PgInstrumentation({ enhancedDatabaseReporting: true }),
+      new PgPoolInstrumentation(),
+      new MySQL2Instrumentation(),
+      new MongoDBInstrumentation(),
+      new OracleInstrumentation(),
+      // ORMs over a driver: their spans wrap the driver's, which the database panel keeps.
+      new KnexInstrumentation(),
+      // Prisma 6 runs its queries in its engine, seen only here; Prisma 7 goes through a driver.
+      new PrismaInstrumentation() as unknown as Instrumentation,
+    ]),
     // GraphQL.js 14 to 16; version 17 publishes on tracing channels, read without the preload.
-    new GraphQLInstrumentation({ ignoreTrivialResolveSpans: true, mergeItems: false }),
-    new IORedisInstrumentation({ requestHook: markResentCommand(), responseHook: markCacheHit }),
-    new RedisInstrumentation({ responseHook: markCacheHit }),
-    new MemcachedInstrumentation(),
-    new CacheManagerInstrumentation(runtime),
+    ...unless('graphql', () => [
+      new GraphQLInstrumentation({ ignoreTrivialResolveSpans: true, mergeItems: false }),
+    ]),
+    // Cache stores and message brokers: the cache and messages panels. The brokers' spans also
+    // open the profiles of the jobs that consume their messages: they stay.
+    ...unless('cache', () => [
+      new IORedisInstrumentation({ requestHook: markResentCommand(), responseHook: markCacheHit }),
+      new RedisInstrumentation({ responseHook: markCacheHit }),
+      new MemcachedInstrumentation(),
+      new CacheManagerInstrumentation(runtime),
+    ]),
     new AmqplibInstrumentation(),
     new KafkaJsInstrumentation(),
-    new NodemailerInstrumentation(runtime),
+    ...unless('mails', () => [new NodemailerInstrumentation(runtime)]),
     // The lifecycle of a request, in the timeline: middlewares and handlers, hooks, guards.
     new ExpressInstrumentation(),
     new NestInstrumentation(),
@@ -130,9 +144,11 @@ function instrumentations(runtime: Runtime): Instrumentation[] {
     }) as unknown as Instrumentation,
     // Records go to the profile; correlation is off, so the application's own log output is
     // written exactly as before.
-    new PinoInstrumentation({ disableLogCorrelation: true }),
-    new WinstonInstrumentation({ disableLogCorrelation: true }),
-    new BunyanInstrumentation({ disableLogCorrelation: true }),
+    ...unless('logs', () => [
+      new PinoInstrumentation({ disableLogCorrelation: true }),
+      new WinstonInstrumentation({ disableLogCorrelation: true }),
+      new BunyanInstrumentation({ disableLogCorrelation: true }),
+    ]),
   ]);
 }
 

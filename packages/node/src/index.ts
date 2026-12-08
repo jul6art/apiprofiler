@@ -7,7 +7,7 @@ export { describeError } from './exceptions.ts';
 export type { FetchProfile } from './fetch-request.ts';
 export { openFetchProfile } from './fetch-request.ts';
 export { ensureRequestProfile, profileOfRequest } from './http-server.ts';
-export type { IgnoreRule, ProfilerOptions, ResolvedOptions } from './options.ts';
+export type { CollectorName, IgnoreRule, ProfilerOptions, ResolvedOptions } from './options.ts';
 export { DEFAULT_PATH, DEFAULT_PORT, resolveEnabled, resolveOptions } from './options.ts';
 export { expressRoutes } from './routes.ts';
 export type { Mode, SpanHooks } from './runtime.ts';
