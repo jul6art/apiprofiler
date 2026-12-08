@@ -57,14 +57,21 @@ and an in-memory Postgres, with an N+1, an outgoing call, an error and a blocked
   X-Debug-Token-Link: http://localhost:3000/_profiler/mxejm76u4x7b9c
   ```
 
-- **Panels:** request and response, timeline, exceptions, logs, outgoing HTTP, database (with N+1,
-  duplicate and slow query detection), `dump()` and configuration; routing, lifecycle, security,
-  validation, views, cache, queues and e-mails come next. Every piece of code has its Copy button:
-  queries with their values, the request as cURL, logs, stacks, and an error as Markdown for an agent.
+- **Panels:** request and response, timeline (with the middlewares, hooks and guards of Express,
+  Fastify and NestJS), exceptions, logs (console, pino, winston, bunyan), outgoing HTTP, database
+  (with N+1, duplicate and slow query detection), `dump()`, routing (the matched route and the whole
+  table), security (the user and their roles) and configuration; validation, views, cache, queues and
+  e-mails come next. Every piece of code has its Copy button: queries with their values, the request
+  as cURL, logs, stacks, and an error as Markdown for an agent.
+- **Toolbar:** with an adapter, HTML pages get a bar at the bottom with the figures of their profile
+  and the fetch and XHR calls they make, each linked to its own profile.
+- **Commands:** `npx apiprofiler run -- node scripts/migrate.js` profiles a script, a migration or a
+  job as a whole, with its exit code.
 - **For coding agents:** an MCP server, over HTTP (`/_profiler/mcp`) and stdio (`npx apiprofiler mcp`),
   reads the same profiles — even when the application has stopped or just crashed. An agent changes
   the code, calls the API, reads the `X-Debug-Token` header, then asks for the profile
-  (`get_profile`) and a deterministic diagnosis (`diagnose`).
+  (`get_profile`) and a deterministic diagnosis (`diagnose`); `wait_for_profile` and
+  `compare_profiles` prove the effect of a change.
 - **Already on OpenTelemetry?** When the project depends on an OpenTelemetry SDK (or Sentry, built
   on one), the profiler joins the application's tracer provider instead of registering its own: the
   application's exporters keep every span. `APIPROFILER_OTEL=own|attach|off` overrides the choice.
@@ -86,8 +93,12 @@ and an in-memory Postgres, with an N+1, an outgoing call, an error and a blocked
 | `@apiprofiler/create`                                  | `npm init @apiprofiler`                                                     | built   |
 | `@apiprofiler/vite`                                    | Toolbar for frontends served by Vite                                        | planned |
 
-Next: the toolbar injected in HTML pages, the routing, lifecycle and security panels, and
-`apiprofiler run` for commands.
+Next: the cache, queue, e-mail, validation and view panels, the Vite plugin for separate frontends,
+and the first release on npm.
+
+Options are optional: an `apiprofiler.config.ts` at the root of the project (or `.mjs`, `.json`…),
+or the adapter's call, sets the path, the ignored requests, body capture, redaction, the editor of
+the links, the allowed hosts and the rest.
 
 ## Requirements
 
