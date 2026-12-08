@@ -1,6 +1,6 @@
 {
   "name": "@apiprofiler/hono",
-  "version": "0.1.1",
+  "version": "1.0.0",
   "description": "Hono adapter of apiprofiler, a per-request profiler for JavaScript backends: route, handler, errors, and the profiler UI under /_profiler.",
   "keywords": [
     "profiler",
@@ -33,8 +33,8 @@
     "dist"
   ],
   "dependencies": {
-    "@apiprofiler/core": "0.1.1",
-    "@apiprofiler/node": "0.1.1"
+    "@apiprofiler/core": "1.0.0",
+    "@apiprofiler/node": "1.0.0"
   },
   "peerDependencies": {
     "hono": ">=4.8.0"

@@ -1,6 +1,6 @@
 {
   "name": "@apiprofiler/vite",
-  "version": "0.1.1",
+  "version": "1.0.0",
   "description": "Vite plugin of apiprofiler, a per-request profiler for JavaScript backends: the toolbar in a frontend served by Vite, with the profile of each API call.",
   "keywords": [
     "profiler",
@@ -31,7 +31,7 @@
     "dist"
   ],
   "dependencies": {
-    "@apiprofiler/ui": "0.1.1"
+    "@apiprofiler/ui": "1.0.0"
   },
   "peerDependencies": {
     "vite": ">=5.0.0"

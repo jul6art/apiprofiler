@@ -1,6 +1,6 @@
 {
   "name": "@apiprofiler/core",
-  "version": "0.1.1",
+  "version": "1.0.0",
   "description": "Profile model, recorder and file storage of apiprofiler, a per-request profiler for JavaScript backends.",
   "keywords": [
     "profiler",

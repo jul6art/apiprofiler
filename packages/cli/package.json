@@ -1,6 +1,6 @@
 {
   "name": "@apiprofiler/cli",
-  "version": "0.1.1",
+  "version": "1.0.0",
   "description": "Command line of apiprofiler, a per-request profiler for JavaScript backends: apiprofiler init, dev, run and mcp.",
   "keywords": [
     "profiler",
@@ -33,9 +33,9 @@
     "dist"
   ],
   "dependencies": {
-    "@apiprofiler/core": "0.1.1",
-    "@apiprofiler/mcp": "0.1.1",
-    "@apiprofiler/node": "0.1.1"
+    "@apiprofiler/core": "1.0.0",
+    "@apiprofiler/mcp": "1.0.0",
+    "@apiprofiler/node": "1.0.0"
   },
   "engines": {
     "node": ">=22.15.0"

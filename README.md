@@ -23,7 +23,7 @@ UI; coding agents read the same profiles through an MCP server.
 
 ## Status
 
-**0.1.1 on npm; 1.0 on `master`, not released yet.** 1.0 brings the rest of the Symfony
+**1.0.0 on npm.** 1.0 brings the rest of the Symfony
 WebProfiler's panels, `profileOf()` for tests and the MCP action tools. At the root of a project on
 Express, Fastify, NestJS, Hono or plain `node:http`:
 
@@ -137,7 +137,7 @@ rendered from a template and an e-mail.
 | `@apiprofiler/create`                                  | `npm init @apiprofiler`                                                     | built  |
 | `@apiprofiler/vite`                                    | Toolbar for frontends served by Vite                                        | built  |
 
-Next: 1.0 on npm, then the spec's v2 (translations, serializer, migrations, Socket.IO, LLM calls, custom collectors).
+Next: the spec's v2 (translations, serializer, migrations, Socket.IO, LLM calls, custom collectors).
 
 Not covered yet: the validation and views of Hono (no generic hook), the decision of each NestJS
 guard, BullMQ (its telemetry is opt-in), Mongoose's own spans (its queries are seen through the
