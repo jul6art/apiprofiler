@@ -41,6 +41,8 @@ import type {
   RouteEntry,
   RoutingCollector,
   SecurityCollector,
+  SerializationRecord,
+  SerializerCollector,
   ValidationCollector,
   ValidationFailure,
   ViewsCollector,
@@ -236,6 +238,10 @@ export interface GraphqlResolverInput {
   readonly startTime: number;
   readonly durationMs: number;
   readonly error?: string;
+}
+
+export interface SerializationInput extends Omit<SerializationRecord, 'start'> {
+  readonly startTime: number;
 }
 
 export interface RealtimeInput extends Omit<RealtimeRecord, 'start'> {
@@ -619,6 +625,7 @@ export class ActiveProfile {
   readonly #events: EventRecord[] = [];
   readonly #llmCalls: LlmCall[] = [];
   readonly #realtime: RealtimeRecord[] = [];
+  readonly #serializations: SerializationRecord[] = [];
   readonly #graphqlResolvers: GraphqlResolver[] = [];
   readonly #validation: ValidationFailure[] = [];
   readonly #blocks: EventLoopBlock[] = [];
@@ -750,6 +757,15 @@ export class ActiveProfile {
         ...(answer === undefined ? {} : { answer: answer.slice(0, limit) }),
         ...(answer !== undefined && answer.length > limit ? { truncated: true } : {}),
       });
+    });
+  }
+
+  /** The serialization of the response; a few per profile at most. */
+  addSerialization(input: SerializationInput): void {
+    this.#record(() => {
+      if (!this.#hasRoom('serializer', this.#serializations.length, 20)) return;
+      const { startTime, ...rest } = input;
+      this.#serializations.push({ ...rest, start: this.offset(startTime) });
     });
   }
 
@@ -1254,6 +1270,10 @@ export class ActiveProfile {
     if (notifications.length > 0) {
       const notifier: NotifierCollector = { notifications };
       collectors['notifier'] = notifier;
+    }
+    if (this.#serializations.length > 0) {
+      const serializer: SerializerCollector = { serializations: this.#serializations };
+      collectors['serializer'] = serializer;
     }
     if (this.#realtime.length > 0) {
       const realtime: RealtimeCollector = withDropped(

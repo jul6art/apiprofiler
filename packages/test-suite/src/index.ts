@@ -4,6 +4,7 @@ import type {
   Profile,
   RequestCollector,
   RoutingCollector,
+  SerializerCollector,
   ValidationCollector,
   ViewsCollector,
 } from '@apiprofiler/core';
@@ -162,6 +163,17 @@ export function adapterSuite(adapter: AdapterUnderTest): void {
       expect(renders?.[0]).toMatchObject({ template: 'page', keys: ['title'] });
       expect(renders?.[0]?.durationMs).toBeGreaterThanOrEqual(0);
       expect(renders?.[0]?.error).toBeUndefined();
+    });
+
+    it('records the serialization of a JSON response, with its size', async () => {
+      const response = await fetch(`${app.url}/users/42`);
+      const text = await response.text();
+      const profile = await profileOf(response);
+      const serializer = profile.collectors['serializer'] as SerializerCollector | undefined;
+      expect(serializer?.serializations).toMatchObject([
+        { serializer: 'JSON.stringify', shape: 'object of 1 key', bytes: Buffer.byteLength(text) },
+      ]);
+      expect(serializer?.serializations[0]?.durationMs).toBeGreaterThanOrEqual(0);
     });
 
     it('gives the profile of a response to profileOf, for assertions in tests', async () => {

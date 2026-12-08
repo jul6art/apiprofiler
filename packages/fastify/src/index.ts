@@ -5,6 +5,8 @@ import {
   handleNodeRequest,
   profileOfRequest,
   recordHandlerError,
+  shapeOf,
+  sizeOf,
   startAdapter,
 } from '@apiprofiler/node';
 import type { FastifyPluginAsync, FastifyReply, FastifyRequest, HTTPMethods } from 'fastify';
@@ -83,6 +85,37 @@ const plugin: FastifyPluginAsync<ProfilerOptions> = async (fastify, options) => 
       handler?.name !== undefined && handler.name !== '' ? handler.name : 'anonymous',
       { ...(request.params as Record<string, string> | undefined) },
     );
+  });
+
+  // The serialization of the response: from the value the handler gave to the payload sent, by
+  // the route's response schema (fast-json-stringify) or JSON.stringify.
+  const serializing = new WeakMap<object, { start: number; shape: string | undefined }>();
+  fastify.addHook('preSerialization', async (request, _reply, payload) => {
+    if (profileOfRequest(request.raw) !== undefined)
+      serializing.set(request, { start: runtime.recorder.now(), shape: shapeOf(payload) });
+    return payload;
+  });
+  fastify.addHook('onSend', async (request, reply, payload) => {
+    const started = serializing.get(request);
+    const profile = profileOfRequest(request.raw);
+    if (started === undefined || profile === undefined) return payload;
+    serializing.delete(request);
+    const schemas = request.routeOptions.schema?.response as Record<string, unknown> | undefined;
+    const status = String(reply.statusCode);
+    const schema =
+      schemas === undefined
+        ? undefined
+        : [status, `${status[0]}xx`, 'default'].find((key) => schemas[key] !== undefined);
+    const bytes = sizeOf(payload);
+    profile.addSerialization({
+      serializer: schema === undefined ? 'JSON.stringify' : 'fast-json-stringify',
+      ...(schema === undefined ? {} : { schema: `response ${schema}` }),
+      ...(started.shape === undefined ? {} : { shape: started.shape }),
+      ...(bytes === undefined ? {} : { bytes }),
+      startTime: started.start,
+      durationMs: runtime.recorder.now() - started.start,
+    });
+    return payload;
   });
 
   // Authentication plugins put the user on Fastify's request, not on Node's.

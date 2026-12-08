@@ -103,6 +103,23 @@ export interface HttpCallRecord {
   readonly profileLink?: string;
 }
 
+/** The serialization of a response: what turned the handler's value into the body. */
+export interface SerializationRecord {
+  /** `JSON.stringify`, `fast-json-stringify` (a Fastify response schema), `class-transformer`… */
+  readonly serializer: string;
+  /** The schema it followed, when there is one: Fastify's response schema for this status. */
+  readonly schema?: string;
+  /** The value serialized: `array of 120`, `object of 8 keys`. */
+  readonly shape?: string;
+  readonly bytes?: number;
+  readonly start: number;
+  readonly durationMs: number;
+}
+
+export interface SerializerCollector {
+  readonly serializations: readonly SerializationRecord[];
+}
+
 /** A message of a realtime connection (Socket.IO): received from a client, or sent to clients. */
 export interface RealtimeRecord {
   readonly direction: 'in' | 'out';
@@ -539,6 +556,7 @@ export interface BuiltInCollectors {
   readonly llm?: LlmCollector;
   readonly notifier?: NotifierCollector;
   readonly realtime?: RealtimeCollector;
+  readonly serializer?: SerializerCollector;
 }
 
 /** Names of the built-in panels, in display order. */
@@ -559,6 +577,7 @@ export const BUILT_IN_PANELS: readonly (keyof BuiltInCollectors)[] = [
   'mails',
   'notifier',
   'validation',
+  'serializer',
   'views',
   'graphql',
   'llm',

@@ -29,6 +29,7 @@ import type {
   RequestCollector,
   RoutingCollector,
   SecurityCollector,
+  SerializerCollector,
   SpanRecord,
   ValidationCollector,
   ViewsCollector,
@@ -84,6 +85,7 @@ const BUILT_IN = new Set([
   'mails',
   'notifier',
   'validation',
+  'serializer',
   'views',
   'graphql',
   'llm',
@@ -113,6 +115,7 @@ export function panelsOf(profile: Profile): Panel[] {
   const llm = collectors['llm'] as LlmCollector | undefined;
   const notifier = collectors['notifier'] as NotifierCollector | undefined;
   const realtime = collectors['realtime'] as RealtimeCollector | undefined;
+  const serializer = collectors['serializer'] as SerializerCollector | undefined;
   // The lifecycle of the request: the middlewares, hooks and guards of the framework, in order.
   const lifecycle = profile.spans
     .filter((span) => span.category === 'middleware')
@@ -282,6 +285,35 @@ export function panelsOf(profile: Profile): Panel[] {
                 : {}),
             empty: false,
             render: () => graphqlPanel(profile, graphql),
+          },
+        ]),
+    ...(serializer === undefined
+      ? []
+      : [
+          {
+            id: 'serializer',
+            title: 'Serializer',
+            icon: 'serializer',
+            badge: bytes(
+              serializer.serializations.reduce((sum, item) => sum + (item.bytes ?? 0), 0),
+            ),
+            empty: false,
+            render: () =>
+              dataTable(
+                ['Time', 'Serializer', 'Schema', 'Value', 'Size', 'Duration'],
+                serializer.serializations.map((item) =>
+                  h(
+                    'tr',
+                    {},
+                    h('td', {}, at(item.start)),
+                    h('td', {}, h('code', {}, item.serializer)),
+                    h('td', {}, item.schema ?? '–'),
+                    h('td', {}, item.shape ?? '–'),
+                    h('td', { class: 'num' }, item.bytes === undefined ? '–' : bytes(item.bytes)),
+                    h('td', { class: 'num' }, duration(item.durationMs)),
+                  ),
+                ),
+              ),
           },
         ]),
     ...(realtime === undefined

@@ -8,7 +8,9 @@ import {
   lifecycleStep,
   profileOfRequest,
   recordHandlerError,
+  shapeOf,
   startAdapter,
+  watchExpressJson,
   watchExpressViews,
 } from '@apiprofiler/node';
 import type {
@@ -21,7 +23,7 @@ import type {
   NestMiddleware,
   NestModule,
 } from '@nestjs/common';
-import { Injectable, Module, RequestMethod } from '@nestjs/common';
+import { ClassSerializerInterceptor, Injectable, Module, RequestMethod } from '@nestjs/common';
 import { APP_INTERCEPTOR } from '@nestjs/core';
 import { GuardsConsumer } from '@nestjs/core/guards/guards-consumer.js';
 import { InterceptorsConsumer } from '@nestjs/core/interceptors/interceptors-consumer.js';
@@ -54,7 +56,10 @@ export class ProfilerInterceptor implements NestInterceptor {
     const profile = profileOfRequest(request.raw ?? request);
     const app = request.app;
     // NestJS on Express: `@Render()` goes through Express's res.render.
-    if (app !== undefined) watchExpressViews(context.switchToHttp().getResponse<object>());
+    if (app !== undefined) {
+      watchExpressViews(context.switchToHttp().getResponse<object>());
+      watchExpressJson(context.switchToHttp().getResponse<object>());
+    }
     if (app !== undefined && runtime.routes === undefined) {
       // NestJS on Express: its routes are in the Express router.
       let table: ReturnType<typeof expressRoutes> | undefined;
@@ -208,6 +213,36 @@ function decide(
   );
 }
 
+const WATCHED_SERIALIZER = Symbol.for('apiprofiler.nestjs.serializer');
+
+/** Times `ClassSerializerInterceptor`, which runs class-transformer on what a handler returns. */
+function watchClassSerializer(): void {
+  const prototype = ClassSerializerInterceptor.prototype as ClassSerializerInterceptor & {
+    [WATCHED_SERIALIZER]?: true;
+  };
+  if (prototype[WATCHED_SERIALIZER] || typeof prototype.serialize !== 'function') return;
+  const serialize = prototype.serialize;
+  Object.defineProperty(prototype, WATCHED_SERIALIZER, { value: true });
+  prototype.serialize = function serialize$(
+    this: ClassSerializerInterceptor,
+    ...args: Parameters<ClassSerializerInterceptor['serialize']>
+  ): ReturnType<ClassSerializerInterceptor['serialize']> {
+    const runtime = getRuntime();
+    const profile = runtime?.currentProfile();
+    if (runtime === undefined || profile === undefined) return serialize.apply(this, args);
+    const start = runtime.recorder.now();
+    const result = serialize.apply(this, args);
+    const shape = shapeOf(args[0]);
+    profile.addSerialization({
+      serializer: 'class-transformer',
+      ...(shape === undefined ? {} : { shape }),
+      startTime: start,
+      durationMs: runtime.recorder.now() - start,
+    });
+    return result;
+  };
+}
+
 const WATCHED_INTERCEPTORS = Symbol.for('apiprofiler.nestjs.interceptors');
 
 /**
@@ -322,6 +357,7 @@ export class ProfilerModule implements NestModule {
     if (runtime !== undefined) {
       watchGuards();
       watchInterceptors();
+      watchClassSerializer();
     }
     return {
       module: ProfilerModule,

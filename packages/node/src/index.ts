@@ -20,6 +20,7 @@ export { DEFAULT_PATH, DEFAULT_PORT, resolveEnabled, resolveOptions } from './op
 export { expressRoutes } from './routes.ts';
 export type { Mode, SpanHooks } from './runtime.ts';
 export { getRuntime, Runtime, start } from './runtime.ts';
+export { shapeOf, sizeOf, watchExpressJson } from './serializer.ts';
 export type { HandlerContext, ProfilerHandler } from './server.ts';
 export {
   ensureLocalServer,

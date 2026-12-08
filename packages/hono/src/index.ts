@@ -10,6 +10,7 @@ import {
 } from '@apiprofiler/node';
 import type { Context, MiddlewareHandler } from 'hono';
 import { matchedRoutes } from 'hono/route';
+import { recordJson, watchJson } from './serializer.ts';
 import { describeRefusedInput } from './validation.ts';
 import { watchRender } from './views.ts';
 
@@ -46,11 +47,14 @@ export function profiler(options: ProfilerOptions = {}): MiddlewareHandler {
     }
     const profile = incoming === undefined ? fetched?.profile : profileOfRequest(incoming);
     if (profile !== undefined) watchRender(runtime, context, profile);
+    const jsonCall = profile === undefined ? undefined : watchJson(runtime, context);
     try {
       await (fetched === undefined ? next() : fetched.run(next));
       if (profile !== undefined) {
         describeRequest(runtime, context, profile, middleware);
         await describeRefusedInput(runtime, context, profile);
+        const call = jsonCall?.();
+        if (call !== undefined) await recordJson(runtime, context, profile, call);
       }
     } finally {
       fetched?.finish(context.res);

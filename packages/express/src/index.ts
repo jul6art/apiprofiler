@@ -7,6 +7,7 @@ import {
   profileOfRequest,
   recordHandlerError,
   startAdapter,
+  watchExpressJson,
   watchExpressViews,
 } from '@apiprofiler/node';
 
@@ -56,6 +57,7 @@ export function profiler(options: ProfilerOptions = {}): ProfilerMiddleware {
           watchErrors(runtime, expressRequest);
           watchRoutes(runtime, expressRequest);
           watchExpressViews(response);
+          watchExpressJson(response);
           response.once('finish', () => recordRoute(profile, expressRequest));
           response.once('close', () => recordRoute(profile, expressRequest));
         }

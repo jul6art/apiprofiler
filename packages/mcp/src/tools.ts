@@ -49,6 +49,7 @@ export const PANELS: readonly string[] = [
   'mails',
   'notifier',
   'validation',
+  'serializer',
   'views',
   'graphql',
   'llm',
