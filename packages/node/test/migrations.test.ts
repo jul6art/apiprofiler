@@ -1,0 +1,104 @@
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { PGlite } from '@electric-sql/pglite';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type { MigrationQuery } from '../src/migrations.ts';
+import { migrationFolders, readMigrations } from '../src/migrations.ts';
+
+let root: string;
+let db: PGlite;
+const query: MigrationQuery = async (statement) =>
+  (await db.query<Record<string, unknown>>(statement)).rows;
+
+beforeAll(async () => {
+  root = await mkdtemp(join(tmpdir(), 'apiprofiler-migrations-'));
+  for (const name of ['20261201000000_init', '20261208000000_orders'])
+    await mkdir(join(root, 'prisma', 'migrations', name), { recursive: true }).then(() =>
+      writeFile(join(root, 'prisma', 'migrations', name, 'migration.sql'), 'SELECT 1;'),
+    );
+  await writeFile(join(root, 'knexfile.js'), 'module.exports = {};');
+  await mkdir(join(root, 'migrations'));
+  for (const name of ['20261201_users.js', '20261208_orders.js', 'types.d.ts'])
+    await writeFile(join(root, 'migrations', name), '');
+  await writeFile(join(root, 'drizzle.config.ts'), 'export default {};');
+  await mkdir(join(root, 'drizzle', 'meta'), { recursive: true });
+  await writeFile(
+    join(root, 'drizzle', 'meta', '_journal.json'),
+    JSON.stringify({
+      entries: [
+        { idx: 0, tag: '0000_first', when: 1764547200000 },
+        { idx: 1, tag: '0001_second', when: 1765152000000 },
+      ],
+    }),
+  );
+  db = await PGlite.create();
+  await db.exec(`
+    CREATE TABLE _prisma_migrations (migration_name text, finished_at timestamptz, rolled_back_at timestamptz);
+    INSERT INTO _prisma_migrations VALUES ('20261201000000_init', now(), NULL);
+    INSERT INTO _prisma_migrations VALUES ('20261208000000_orders', NULL, NULL);
+    CREATE TABLE knex_migrations (name text);
+    INSERT INTO knex_migrations VALUES ('20261201_users.js'), ('20261208_orders.js');
+  `);
+});
+
+afterAll(async () => {
+  await db.close();
+  await rm(root, { recursive: true, force: true });
+});
+
+describe('the migrations panel', () => {
+  it('finds the folders of Prisma, Knex and Drizzle in the project', () => {
+    expect(
+      migrationFolders(root).map((folder) => [folder.tool, folder.directory, folder.names]),
+    ).toEqual([
+      ['prisma', 'prisma/migrations', ['20261201000000_init', '20261208000000_orders']],
+      ['knex', 'migrations', ['20261201_users.js', '20261208_orders.js']],
+      ['drizzle', 'drizzle', ['0000_first', '0001_second']],
+    ]);
+  });
+
+  it('tells, for each, what the database ran and what it has not', async () => {
+    const sources = await readMigrations(migrationFolders(root), query);
+    expect(sources.map(({ checkedAt: _, ...source }) => source)).toEqual([
+      // A migration that did not finish is not applied.
+      {
+        tool: 'prisma',
+        directory: 'prisma/migrations',
+        applied: 1,
+        pending: ['20261208000000_orders'],
+        lastApplied: '20261201000000_init',
+      },
+      {
+        tool: 'knex',
+        directory: 'migrations',
+        applied: 2,
+        pending: [],
+        lastApplied: '20261208_orders.js',
+      },
+      // No table yet: nothing ran.
+      { tool: 'drizzle', directory: 'drizzle', applied: 0, pending: ['0000_first', '0001_second'] },
+    ]);
+  });
+
+  it('reads a Drizzle migration by the time of its journal entry', async () => {
+    await db.exec(`
+      CREATE SCHEMA drizzle;
+      CREATE TABLE drizzle.__drizzle_migrations (hash text, created_at bigint);
+      INSERT INTO drizzle.__drizzle_migrations VALUES ('a1', 1764547200000);
+    `);
+    const [, , drizzle] = await readMigrations(migrationFolders(root), query);
+    expect(drizzle).toMatchObject({
+      applied: 1,
+      pending: ['0001_second'],
+      lastApplied: '0000_first',
+    });
+  });
+
+  it('says why a database could not be read', async () => {
+    const [prisma] = await readMigrations(migrationFolders(root), async () => {
+      throw new Error('connection refused');
+    });
+    expect(prisma).toMatchObject({ tool: 'prisma', pending: [], error: 'connection refused' });
+  });
+});

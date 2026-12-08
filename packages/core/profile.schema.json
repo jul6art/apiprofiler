@@ -50,6 +50,7 @@
         "llm-duplicate",
         "llm-loop",
         "missing-translation",
+        "pending-migrations",
         "event-loop-blocked",
         "profiler-overhead",
         "unhandled-rejection",
@@ -1188,6 +1189,68 @@
       },
       "required": [
         "messages"
+      ],
+      "type": "object"
+    },
+    "MigrationSource": {
+      "additionalProperties": false,
+      "description": "The migrations of one tool: those the database has, and those it is still missing.",
+      "properties": {
+        "applied": {
+          "type": "number"
+        },
+        "checkedAt": {
+          "description": "When the database was read, ISO 8601: the panel of the whole process, read now and then.",
+          "type": "string"
+        },
+        "directory": {
+          "description": "The folder of the migrations, from the root of the project.",
+          "type": "string"
+        },
+        "error": {
+          "description": "Why the database could not be read.",
+          "type": "string"
+        },
+        "lastApplied": {
+          "type": "string"
+        },
+        "pending": {
+          "description": "The migrations of the folder the database has not run, oldest first.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "tool": {
+          "enum": [
+            "prisma",
+            "knex",
+            "drizzle"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "tool",
+        "directory",
+        "applied",
+        "pending",
+        "checkedAt"
+      ],
+      "type": "object"
+    },
+    "MigrationsCollector": {
+      "additionalProperties": false,
+      "properties": {
+        "sources": {
+          "items": {
+            "$ref": "#/definitions/MigrationSource"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "sources"
       ],
       "type": "object"
     },
@@ -2546,6 +2609,9 @@
         },
         "messages": {
           "$ref": "#/definitions/MessagesCollector"
+        },
+        "migrations": {
+          "$ref": "#/definitions/MigrationsCollector"
         },
         "notifier": {
           "$ref": "#/definitions/NotifierCollector"

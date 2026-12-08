@@ -72,18 +72,38 @@ export async function explainPostgres(
     throw new Error(`Only PostgreSQL queries are explained, not ${system} ones.`);
   const single = statement.trim().replace(/;\s*$/, '');
   if (single.includes(';')) throw new Error('The statement holds more than one statement.');
+  const rows = await readOnly(
+    `EXPLAIN ${single}`,
+    params,
+    'No pg pool was used yet: EXPLAIN needs the application to query through a pg.Pool, under the preload.',
+  );
+  return rows.map((row) => String(row['QUERY PLAN'])).join('\n');
+}
+
+/** The application used a pg pool: the profiler can read its database. */
+export function hasPgPool(): boolean {
+  return latestPool?.deref() !== undefined;
+}
+
+/** A statement run in a read-only transaction, rolled back, on a client of the application's pool. */
+export function queryPostgres(statement: string): Promise<readonly Record<string, unknown>[]> {
+  return readOnly(statement, [], 'No pg pool was used yet.');
+}
+
+async function readOnly(
+  statement: string,
+  params: readonly unknown[],
+  noPool: string,
+): Promise<Record<string, unknown>[]> {
   const pool = latestPool?.deref();
-  if (pool === undefined)
-    throw new Error(
-      'No pg pool was used yet: EXPLAIN needs the application to query through a pg.Pool, under the preload.',
-    );
+  if (pool === undefined) throw new Error(noPool);
   const client = await pool.connect();
   let open = false;
   try {
     await client.query({ text: 'BEGIN READ ONLY', values: [] });
     open = true;
-    const { rows } = await client.query({ text: `EXPLAIN ${single}`, values: params });
-    return rows.map((row) => String((row as Record<string, unknown>)['QUERY PLAN'])).join('\n');
+    const { rows } = await client.query({ text: statement, values: params });
+    return rows as Record<string, unknown>[];
   } finally {
     // A client whose transaction could not be closed is not handed back to the application.
     const clean =

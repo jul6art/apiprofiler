@@ -103,6 +103,25 @@ export interface HttpCallRecord {
   readonly profileLink?: string;
 }
 
+/** The migrations of one tool: those the database has, and those it is still missing. */
+export interface MigrationSource {
+  readonly tool: 'prisma' | 'knex' | 'drizzle';
+  /** The folder of the migrations, from the root of the project. */
+  readonly directory: string;
+  readonly applied: number;
+  /** The migrations of the folder the database has not run, oldest first. */
+  readonly pending: readonly string[];
+  readonly lastApplied?: string;
+  /** Why the database could not be read. */
+  readonly error?: string;
+  /** When the database was read, ISO 8601: the panel of the whole process, read now and then. */
+  readonly checkedAt: string;
+}
+
+export interface MigrationsCollector {
+  readonly sources: readonly MigrationSource[];
+}
+
 /** A transition of a state machine (XState): the event, and the states before and after. */
 export interface WorkflowTransition {
   /** The machine's id: `order`. */
@@ -597,6 +616,7 @@ export interface BuiltInCollectors {
   readonly serializer?: SerializerCollector;
   readonly translation?: TranslationCollector;
   readonly workflow?: WorkflowCollector;
+  readonly migrations?: MigrationsCollector;
 }
 
 /** Names of the built-in panels, in display order. */
@@ -609,6 +629,7 @@ export const BUILT_IN_PANELS: readonly (keyof BuiltInCollectors)[] = [
   'httpClient',
   'dump',
   'config',
+  'migrations',
   'routing',
   'security',
   'cache',

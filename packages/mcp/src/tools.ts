@@ -41,6 +41,7 @@ export const PANELS: readonly string[] = [
   'httpClient',
   'dump',
   'config',
+  'migrations',
   'routing',
   'security',
   'cache',

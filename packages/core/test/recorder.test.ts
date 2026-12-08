@@ -467,6 +467,25 @@ describe('Recorder', () => {
     expect(second?.summary.user).toBe('ada');
   });
 
+  it('adds the migrations panel of the process, and alerts while some are pending', async () => {
+    const source = {
+      tool: 'prisma' as const,
+      directory: 'prisma/migrations',
+      applied: 3,
+      pending: ['20261208000000_orders'],
+      checkedAt: '2026-12-08T10:00:00.000Z',
+    };
+    const { recorder, storage } = createTestRecorder({ migrations: () => ({ sources: [source] }) });
+    const profile = recorder.open({ type: 'request' });
+    profile.end();
+    await recorder.flush();
+    const stored = await storage.read(profile.token);
+    expect(stored?.collectors['migrations']).toEqual({ sources: [source] });
+    expect(stored?.alerts).toMatchObject([
+      { code: 'pending-migrations', evidence: { pending: ['20261208000000_orders'] } },
+    ]);
+  });
+
   it('writes the newer panels only when they have something to show', async () => {
     const { recorder, storage } = createTestRecorder();
     const profile = recorder.open({ type: 'request' });

@@ -19,6 +19,7 @@ import type {
   MailRecord,
   MailsCollector,
   MessagesCollector,
+  MigrationsCollector,
   NotifierCollector,
   PanelColumn,
   PanelSection,
@@ -43,7 +44,7 @@ import { chip, copyButton } from './copy.ts';
 import type { Child } from './dom.ts';
 import { h, replaceChildren } from './dom.ts';
 import { editorLink, shortPath } from './editor.ts';
-import { bytes, duration, plural, statusClass } from './format.ts';
+import { bytes, clock, duration, plural, statusClass } from './format.ts';
 import {
   agentMarkdown,
   bodyText,
@@ -79,6 +80,7 @@ const BUILT_IN = new Set([
   'httpClient',
   'dump',
   'config',
+  'migrations',
   'routing',
   'security',
   'cache',
@@ -122,6 +124,7 @@ export function panelsOf(profile: Profile): Panel[] {
   const serializer = collectors['serializer'] as SerializerCollector | undefined;
   const translation = collectors['translation'] as TranslationCollector | undefined;
   const workflow = collectors['workflow'] as WorkflowCollector | undefined;
+  const migrations = collectors['migrations'] as MigrationsCollector | undefined;
   // The lifecycle of the request: the middlewares, hooks and guards of the framework, in order.
   const lifecycle = profile.spans
     .filter((span) => span.category === 'middleware')
@@ -291,6 +294,51 @@ export function panelsOf(profile: Profile): Panel[] {
                 : {}),
             empty: false,
             render: () => graphqlPanel(profile, graphql),
+          },
+        ]),
+    ...(migrations === undefined
+      ? []
+      : [
+          {
+            id: 'migrations',
+            title: 'Migrations',
+            icon: 'migrations',
+            ...(migrations.sources.some((source) => source.pending.length > 0)
+              ? {
+                  badge: String(
+                    migrations.sources.reduce((sum, source) => sum + source.pending.length, 0),
+                  ),
+                  badgeClass: 'count-warn',
+                }
+              : {}),
+            empty: false,
+            render: () =>
+              migrations.sources.map((source) =>
+                section(
+                  `${source.tool} · ${source.directory}`,
+                  keyValues([
+                    ['Applied', String(source.applied)],
+                    [
+                      'Last applied',
+                      source.lastApplied === undefined ? '–' : h('code', {}, source.lastApplied),
+                    ],
+                    [
+                      'Pending',
+                      source.pending.length === 0
+                        ? h('span', { class: 'tag tag-ok' }, 'none')
+                        : h(
+                            'span',
+                            {},
+                            source.pending.map((name) =>
+                              h('span', { class: 'tag tag-error' }, name),
+                            ),
+                          ),
+                    ],
+                    ['Read', clock(source.checkedAt)],
+                  ]),
+                  source.error === undefined ? null : h('p', { class: 'error-text' }, source.error),
+                ),
+              ),
           },
         ]),
     ...(workflow === undefined

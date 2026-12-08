@@ -34,6 +34,8 @@ export type {
   MailsCollector,
   MessageRecord,
   MessagesCollector,
+  MigrationSource,
+  MigrationsCollector,
   NotificationRecord,
   NotifierCollector,
   PanelColumn,

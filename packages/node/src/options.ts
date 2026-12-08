@@ -11,6 +11,7 @@ export type CollectorName =
   | 'httpClient'
   | 'dump'
   | 'config'
+  | 'migrations'
   | 'routing'
   | 'security'
   | 'cache'

@@ -29,6 +29,7 @@ import type {
   MailsCollector,
   MessageRecord,
   MessagesCollector,
+  MigrationsCollector,
   NotificationRecord,
   NotifierCollector,
   PanelSection,
@@ -132,6 +133,8 @@ export interface RecorderOptions {
   readonly redact?: RedactOptions;
   readonly thresholds?: Partial<Thresholds>;
   readonly limits?: Partial<Limits>;
+  /** The migrations panel, the same for every profile of the process while it is not read again. */
+  readonly migrations?: () => MigrationsCollector | undefined;
   /** The configuration panel, the same for every profile of the process. */
   readonly config?: () => ConfigCollector | undefined;
   /** Runs before a profile is written, off the request path: adds code snippets, for instance. */
@@ -543,6 +546,11 @@ export class Recorder {
   }
 
   /** @internal */
+  /** The migrations panel of the process, when its database was read. */
+  migrations(): MigrationsCollector | undefined {
+    return this.#options.migrations?.();
+  }
+
   config(): ConfigCollector | undefined {
     return this.#guard(() => this.#options.config?.());
   }
@@ -1373,6 +1381,9 @@ export class ActiveProfile {
       const validation: ValidationCollector = { failures: this.#validation };
       collectors['validation'] = validation;
     }
+    const migrations = this.#recorder.guarded(() => this.#recorder.migrations());
+    if (migrations !== undefined && migrations.sources.length > 0)
+      collectors['migrations'] = migrations;
     const config = this.#recorder.config();
     if (config !== undefined) {
       collectors['config'] =
@@ -1445,6 +1456,9 @@ export class ActiveProfile {
         ...(collectors['translation'] === undefined
           ? {}
           : { translation: collectors['translation'] as TranslationCollector }),
+        ...(collectors['migrations'] === undefined
+          ? {}
+          : { migrations: collectors['migrations'] as MigrationsCollector }),
         logs,
         exception,
         performance: performanceData,

@@ -6,6 +6,7 @@ import type {
   LlmCall,
   LlmCollector,
   LogsCollector,
+  MigrationsCollector,
   PerformanceCollector,
   QueryRecord,
   TranslationCollector,
@@ -45,6 +46,7 @@ export interface DiagnoseInput {
   readonly graphql?: GraphqlCollector | undefined;
   readonly llm?: LlmCollector | undefined;
   readonly translation?: TranslationCollector | undefined;
+  readonly migrations?: MigrationsCollector | undefined;
   readonly logs?: LogsCollector | undefined;
   readonly exception?: ExceptionCollector | undefined;
   readonly performance?: PerformanceCollector | undefined;
@@ -73,6 +75,19 @@ export function diagnose(
   alerts.push(...detectResolverLoops(input.graphql?.resolvers ?? [], thresholds));
   alerts.push(...detectLlmDuplicates(input.llm?.calls ?? []));
   alerts.push(...detectLlmLoops(input.llm?.calls ?? [], thresholds));
+  for (const source of input.migrations?.sources ?? []) {
+    if (source.pending.length === 0) continue;
+    alerts.push({
+      code: 'pending-migrations',
+      severity: 'warning',
+      message: `${plural(source.pending.length, 'migration', 'migrations')} of ${source.tool} in ${source.directory} not run on the database: the code may expect tables or columns it does not have yet.`,
+      evidence: {
+        tool: source.tool,
+        directory: source.directory,
+        pending: source.pending.slice(0, MAX_EVIDENCE_ITEMS),
+      },
+    });
+  }
   const missing = (input.translation?.messages ?? []).filter(
     (message) => message.status === 'missing',
   );

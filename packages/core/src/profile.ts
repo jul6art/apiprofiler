@@ -26,6 +26,7 @@ export type AlertCode =
   | 'llm-duplicate'
   | 'llm-loop'
   | 'missing-translation'
+  | 'pending-migrations'
   | 'event-loop-blocked'
   | 'profiler-overhead'
   | 'unhandled-rejection'
@@ -42,6 +43,7 @@ export const ALERT_CODES: readonly AlertCode[] = [
   'llm-duplicate',
   'llm-loop',
   'missing-translation',
+  'pending-migrations',
   'event-loop-blocked',
   'profiler-overhead',
   'unhandled-rejection',

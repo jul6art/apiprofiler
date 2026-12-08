@@ -86,6 +86,8 @@ rendered from a template and an e-mail.
     validators), templates rendered (Express's `res.render`, NestJS's `@Render()`, `reply.view()`
     of `@fastify/view`, Hono's `c.render`), GraphQL operations and resolvers (GraphQL.js 14 to 17,
     with an alert for a resolver run once per item of a list);
+  - migrations: the migrations of Prisma, Knex or Drizzle the database has not run yet (PostgreSQL,
+    read through the application's `pg.Pool`), with an alert while there are some;
   - workflow: the transitions of the XState machines a request drives, the event and the states
     before and after;
   - translation: the i18next keys a request used, found, fallen back to another locale or missing,
