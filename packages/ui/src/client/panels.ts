@@ -5,6 +5,7 @@ import type {
   ConfigCollector,
   DbCollector,
   DumpCollector,
+  EventsCollector,
   ExceptionCollector,
   ExceptionDetails,
   GraphqlCollector,
@@ -21,6 +22,7 @@ import type {
   RequestCollector,
   RoutingCollector,
   SecurityCollector,
+  SpanRecord,
   ValidationCollector,
   ViewsCollector,
 } from '@apiprofiler/core';
@@ -73,6 +75,7 @@ const BUILT_IN = new Set([
   'validation',
   'views',
   'graphql',
+  'events',
 ]);
 
 /** The panels of a profile, in the order of the Symfony profiler, then the custom ones. */
@@ -94,6 +97,11 @@ export function panelsOf(profile: Profile): Panel[] {
   const validation = collectors['validation'] as ValidationCollector | undefined;
   const views = collectors['views'] as ViewsCollector | undefined;
   const graphql = collectors['graphql'] as GraphqlCollector | undefined;
+  const events = collectors['events'] as EventsCollector | undefined;
+  // The lifecycle of the request: the middlewares, hooks and guards of the framework, in order.
+  const lifecycle = profile.spans
+    .filter((span) => span.category === 'middleware')
+    .sort((a, b) => a.start - b.start);
   const counts = profile.summary.counts;
   const errors = exception?.errors ?? [];
   const entries = logs?.entries ?? [];
@@ -259,6 +267,18 @@ export function panelsOf(profile: Profile): Panel[] {
                 : {}),
             empty: false,
             render: () => graphqlPanel(profile, graphql),
+          },
+        ]),
+    ...(events === undefined && lifecycle.length === 0
+      ? []
+      : [
+          {
+            id: 'events',
+            title: 'Events',
+            icon: 'events',
+            badge: String(lifecycle.length + (events?.events.length ?? 0)),
+            empty: false,
+            render: () => eventsPanel(lifecycle, events),
           },
         ]),
     {
@@ -1015,6 +1035,64 @@ function validationPanel(validation: ValidationCollector): Child {
       ),
     ),
   );
+}
+
+function eventsPanel(lifecycle: readonly SpanRecord[], events: EventsCollector | undefined): Child {
+  return [
+    lifecycle.length === 0
+      ? null
+      : section(
+          'Lifecycle',
+          dataTable(
+            ['Time', 'Step', 'Duration'],
+            lifecycle.map((span) =>
+              h(
+                'tr',
+                {},
+                h('td', {}, at(span.start)),
+                h(
+                  'td',
+                  {},
+                  h('code', {}, span.name),
+                  span.status === 'error' ? h('div', { class: 'error-text' }, 'failed') : null,
+                ),
+                h('td', { class: 'num' }, duration(span.duration)),
+              ),
+            ),
+          ),
+        ),
+    events === undefined
+      ? section(
+          'Application events',
+          none(
+            'Call watchEvents(emitter) from @apiprofiler/node where an emitter is created to see its events here.',
+          ),
+        )
+      : section(
+          'Application events',
+          dropped(events.dropped, 'event'),
+          dataTable(
+            ['Time', 'Emitter', 'Event', 'Listeners', 'Duration'],
+            events.events.map((event) =>
+              h(
+                'tr',
+                {},
+                h('td', {}, at(event.start)),
+                h('td', {}, h('span', { class: 'tag' }, event.emitter)),
+                h('td', {}, h('code', {}, event.event), ' ', origin(event.origin)),
+                h(
+                  'td',
+                  { class: 'num' },
+                  event.listeners === 0
+                    ? h('span', { class: 'warn-text', title: 'Nobody listens to this event' }, '0')
+                    : String(event.listeners),
+                ),
+                h('td', { class: 'num' }, duration(event.durationMs)),
+              ),
+            ),
+          ),
+        ),
+  ];
 }
 
 function graphqlPanel(profile: Profile, graphql: GraphqlCollector): Child {

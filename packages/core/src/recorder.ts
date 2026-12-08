@@ -10,6 +10,8 @@ import type {
   DumpCollector,
   DumpRecord,
   EventLoopBlock,
+  EventRecord,
+  EventsCollector,
   ExceptionCollector,
   ExceptionRecord,
   GraphqlCollector,
@@ -73,6 +75,7 @@ export interface Limits {
   readonly validationFailures: number;
   readonly graphqlOperations: number;
   readonly graphqlResolvers: number;
+  readonly events: number;
   /** Bytes kept of a request or response body. */
   readonly bodyBytes: number;
   /** Characters kept of a span attribute. */
@@ -94,6 +97,7 @@ export const DEFAULT_LIMITS: Limits = {
   validationFailures: 20,
   graphqlOperations: 100,
   graphqlResolvers: 2000,
+  events: 500,
   bodyBytes: 64 * 1024,
   attributeLength: 2000,
 };
@@ -177,6 +181,15 @@ export interface RenderInput {
   readonly durationMs?: number;
   readonly keys?: readonly string[];
   readonly error?: string;
+}
+
+export interface EventInput {
+  readonly emitter: string;
+  readonly event: string;
+  readonly listeners: number;
+  readonly startTime: number;
+  readonly durationMs: number;
+  readonly origin?: CodeLocation;
 }
 
 export interface GraphqlOperationInput {
@@ -498,6 +511,7 @@ export class ActiveProfile {
   readonly #mails: MailRecord[] = [];
   readonly #renders: RenderRecord[] = [];
   readonly #graphqlOperations: GraphqlOperation[] = [];
+  readonly #events: EventRecord[] = [];
   readonly #graphqlResolvers: GraphqlResolver[] = [];
   readonly #validation: ValidationFailure[] = [];
   readonly #blocks: EventLoopBlock[] = [];
@@ -757,6 +771,20 @@ export class ActiveProfile {
     });
   }
 
+  addEvent(input: EventInput): void {
+    this.#record(() => {
+      if (!this.#hasRoom('events', this.#events.length, this.#recorder.limits.events)) return;
+      this.#events.push({
+        emitter: input.emitter,
+        event: input.event,
+        listeners: input.listeners,
+        start: this.offset(input.startTime),
+        durationMs: input.durationMs,
+        ...(input.origin === undefined ? {} : { origin: input.origin }),
+      });
+    });
+  }
+
   addGraphqlOperation(input: GraphqlOperationInput): void {
     this.#record(() => {
       const limit = this.#recorder.limits.graphqlOperations;
@@ -988,6 +1016,13 @@ export class ActiveProfile {
         this.#dropped['graphql'],
       );
       collectors['graphql'] = graphql;
+    }
+    if (this.#events.length > 0) {
+      const events: EventsCollector = withDropped(
+        { events: this.#events },
+        this.#dropped['events'],
+      );
+      collectors['events'] = events;
     }
     if (this.#validation.length > 0) {
       const validation: ValidationCollector = { failures: this.#validation };

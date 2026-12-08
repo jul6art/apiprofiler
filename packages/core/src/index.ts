@@ -11,6 +11,8 @@ export type {
   DumpCollector,
   DumpRecord,
   EventLoopBlock,
+  EventRecord,
+  EventsCollector,
   ExceptionCollector,
   ExceptionDetails,
   ExceptionRecord,
@@ -80,6 +82,7 @@ export {
 export type {
   BodyInput,
   CacheCallInput,
+  EventInput,
   GraphqlOperationInput,
   GraphqlResolverInput,
   HttpCallInput,

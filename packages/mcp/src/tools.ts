@@ -48,6 +48,7 @@ export const PANELS: readonly string[] = [
   'validation',
   'views',
   'graphql',
+  'events',
 ];
 
 export interface ListInput {
@@ -572,6 +573,7 @@ const LIST_KEYS = [
   'renders',
   'routes',
   'resolvers',
+  'events',
 ];
 
 function listOf(value: unknown): { key: string; items: unknown[] } | undefined {

@@ -138,7 +138,7 @@ export function createProfilerMcpServer(options: McpServerOptions): McpServer {
         panel: z
           .string()
           .describe(
-            'request, performance, exception, logs, db, httpClient, dump, config, routing, security, cache, messages, mails, validation, views, graphql, or a custom panel.',
+            'request, performance, exception, logs, db, httpClient, dump, config, routing, security, cache, messages, mails, validation, views, graphql, events, or a custom panel.',
           ),
         offset: z.number().int().min(0).optional(),
         limit: z.number().int().min(1).max(200).optional(),

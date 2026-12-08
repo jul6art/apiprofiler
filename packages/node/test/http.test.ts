@@ -1,13 +1,24 @@
+import { EventEmitter } from 'node:events';
 import { request as httpRequest } from 'node:http';
-import type { DumpCollector, LogsCollector, RequestCollector, SpanRecord } from '@apiprofiler/core';
+import type {
+  DumpCollector,
+  EventsCollector,
+  LogsCollector,
+  RequestCollector,
+  SpanRecord,
+} from '@apiprofiler/core';
 import { MemoryStorage, REDACTED } from '@apiprofiler/core';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { currentToken, dump, measure } from '../src/api.ts';
+import { watchEvents } from '../src/events.ts';
 import type { Runtime } from '../src/runtime.ts';
 import { start } from '../src/runtime.ts';
 import { listen, waitForProfile } from './helpers.ts';
 
 const storage = new MemoryStorage();
+const bus = new EventEmitter();
+bus.on('order.created', () => {});
+bus.on('order.created', () => {});
 let runtime: Runtime;
 let app: Awaited<ReturnType<typeof listen>>;
 
@@ -37,6 +48,10 @@ beforeAll(async () => {
         return 42;
       });
       response.end(String(value));
+    } else if (url.pathname === '/events') {
+      bus.emit('order.created', { id: 7 });
+      bus.emit('order.unheard');
+      response.end('ok');
     } else if (url.pathname === '/deprecated') {
       process.emitWarning('the v1 API is going away', {
         type: 'DeprecationWarning',
@@ -288,6 +303,22 @@ describe('request profiles without the preload', () => {
         },
       },
     });
+  });
+
+  it('records the events of a watched emitter, and stops when told', async () => {
+    const stop = watchEvents(bus, { name: 'bus' });
+    expect(watchEvents(bus)).toBe(stop);
+    const response = await fetch(`${app.url}/events`);
+    await response.text();
+    stop();
+    const profile = await waitForProfile(storage, response.headers.get('x-debug-token'));
+    const events = (profile.collectors['events'] as EventsCollector).events;
+    expect(events.map((event) => [event.emitter, event.event, event.listeners])).toEqual([
+      ['bus', 'order.created', 2],
+      ['bus', 'order.unheard', 0],
+    ]);
+    expect(events[0]?.origin?.file).toMatch(/http\.test\.ts$/);
+    expect(Object.hasOwn(bus, 'emit')).toBe(false);
   });
 
   it('records a deprecation once, not again as the error Node prints for it', async () => {

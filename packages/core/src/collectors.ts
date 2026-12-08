@@ -289,6 +289,25 @@ export interface ViewsCollector {
   readonly dropped?: number;
 }
 
+/** An event an application's emitter emitted during the profile, with `watchEvents()`. */
+export interface EventRecord {
+  /** The name given to the emitter, or its class. */
+  readonly emitter: string;
+  readonly event: string;
+  /** Listeners called; an event nobody listens to has none. */
+  readonly listeners: number;
+  readonly start: number;
+  /** Time spent in the listeners, until the last synchronous one returned. */
+  readonly durationMs: number;
+  /** Where the application emitted it. */
+  readonly origin?: CodeLocation;
+}
+
+export interface EventsCollector {
+  readonly events: readonly EventRecord[];
+  readonly dropped?: number;
+}
+
 /** A GraphQL operation executed during the profile. */
 export interface GraphqlOperation {
   /** query, mutation or subscription. */
@@ -367,6 +386,7 @@ export interface BuiltInCollectors {
   readonly validation?: ValidationCollector;
   readonly views?: ViewsCollector;
   readonly graphql?: GraphqlCollector;
+  readonly events?: EventsCollector;
 }
 
 /** Names of the built-in panels, in display order. */
@@ -387,4 +407,5 @@ export const BUILT_IN_PANELS: readonly (keyof BuiltInCollectors)[] = [
   'validation',
   'views',
   'graphql',
+  'events',
 ];

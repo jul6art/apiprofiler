@@ -73,7 +73,9 @@ rendered from a template and an e-mail.
   through kafkajs), e-mails (nodemailer, with a preview of the HTML in a sandbox that runs no script
   and fetches nothing), inputs the framework refused (Fastify's schemas, NestJS pipes), templates
   rendered (Express's `res.render`, NestJS's `@Render()`), and GraphQL operations and resolvers
-  (GraphQL.js 14 to 17), with an alert for a resolver run once per item of a list. Every piece of code has its Copy button:
+  (GraphQL.js 14 to 17), with an alert for a resolver run once per item of a list. The Events panel
+  lists the lifecycle of the request (middlewares, hooks, guards) and, with
+  `watchEvents(emitter)`, the application's own events. Every piece of code has its Copy button:
   queries with their values, the request as cURL, logs, stacks, and an error as Markdown for an
   agent.
 - **Toolbar:** with an adapter, HTML pages get a bar at the bottom with the figures of their profile
