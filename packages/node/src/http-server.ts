@@ -110,9 +110,10 @@ function openRequestProfile(
           status: response.statusCode >= 500 ? 'error' : 'unset',
         });
       }
-      // Runs once the response is sent: not counted as overhead of the request. Ending on the
-      // next turn lets the adapters' own `finish` listeners add the route first.
-      setImmediate(() => profile.end(endTime));
+      // Runs once the response is sent: not counted as overhead of the request. Ending in a
+      // timer lets the adapters' own `finish` listeners add the route first, and lets the
+      // event loop monitor, whose timer is overdue after a block, report it to this profile.
+      setTimeout(() => profile.end(endTime), 0);
     } catch (error) {
       runtime.reportError(error);
     }

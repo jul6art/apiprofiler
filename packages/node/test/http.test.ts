@@ -37,6 +37,12 @@ beforeAll(async () => {
         return 42;
       });
       response.end(String(value));
+    } else if (url.pathname === '/block') {
+      const end = Date.now() + 80;
+      while (Date.now() < end) {
+        // Blocks the event loop on purpose.
+      }
+      response.end('done');
     } else if (url.pathname === '/binary') {
       response.setHeader('content-type', 'image/png');
       response.end(Buffer.alloc(100));
@@ -140,6 +146,13 @@ describe('request profiles without the preload', () => {
     const section = profile.spans.find((span) => span.name === 'compute');
     expect(section?.category).toBe('section');
     expect(section?.duration).toBeGreaterThanOrEqual(4);
+  });
+
+  it('reports an event loop blocked by the request', async () => {
+    const response = await fetch(`${app.url}/block`);
+    await response.text();
+    const profile = await waitForProfile(storage, response.headers.get('x-debug-token'));
+    expect(profile.summary.alerts).toContain('event-loop-blocked');
   });
 
   it('keeps the size of a binary body but not its bytes', async () => {
