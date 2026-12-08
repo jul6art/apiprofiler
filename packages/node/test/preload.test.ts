@@ -119,6 +119,17 @@ describe('the preload', () => {
     expect(profile.summary.counts).toMatchObject({ logErrors: 1, logWarnings: 1 });
   });
 
+  it("puts the lifecycle of a framework's request in the timeline", async () => {
+    const profile = await read(storage, tokens['/express/hello']);
+    const middleware = profile.spans
+      .filter((span) => span.category === 'middleware')
+      .map((span) => span.name);
+    expect(middleware).toEqual(
+      expect.arrayContaining(['middleware - jsonParser', 'request handler']),
+    );
+    expect(profile.spans[0]?.name).toBe('GET /express/hello');
+  });
+
   it('writes the open profiles of a process that crashes', async () => {
     const crashDirectory = await mkdtemp(join(tmpdir(), 'apiprofiler-crash-'));
     try {

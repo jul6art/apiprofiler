@@ -1,13 +1,16 @@
 import type { IncomingMessage } from 'node:http';
+import fastifyOtel from '@fastify/otel';
 import { context, logs, propagation, trace } from '@opentelemetry/api';
 import { AsyncLocalStorageContextManager } from '@opentelemetry/context-async-hooks';
 import { W3CTraceContextPropagator } from '@opentelemetry/core';
 import type { Instrumentation } from '@opentelemetry/instrumentation';
 import { registerInstrumentations } from '@opentelemetry/instrumentation';
 import { BunyanInstrumentation } from '@opentelemetry/instrumentation-bunyan';
+import { ExpressInstrumentation } from '@opentelemetry/instrumentation-express';
 import { HttpInstrumentation } from '@opentelemetry/instrumentation-http';
 import { MongoDBInstrumentation } from '@opentelemetry/instrumentation-mongodb';
 import { MySQL2Instrumentation } from '@opentelemetry/instrumentation-mysql2';
+import { NestInstrumentation } from '@opentelemetry/instrumentation-nestjs-core';
 import { PgInstrumentation } from '@opentelemetry/instrumentation-pg';
 import { PinoInstrumentation } from '@opentelemetry/instrumentation-pino';
 import { UndiciInstrumentation } from '@opentelemetry/instrumentation-undici';
@@ -82,6 +85,14 @@ function instrumentations(runtime: Runtime): Instrumentation[] {
     new PgInstrumentation({ enhancedDatabaseReporting: true }),
     new MySQL2Instrumentation(),
     new MongoDBInstrumentation(),
+    // The lifecycle of a request, in the timeline: middlewares and handlers, hooks, guards.
+    new ExpressInstrumentation(),
+    new NestInstrumentation(),
+    new fastifyOtel.FastifyOtelInstrumentation({
+      registerOnInitialization: true,
+      ignorePaths: (request: { url: string }) =>
+        request.url === runtime.options.path || request.url.startsWith(`${runtime.options.path}/`),
+    }) as unknown as Instrumentation,
     // Records go to the profile; correlation is off, so the application's own log output is
     // written exactly as before.
     new PinoInstrumentation({ disableLogCorrelation: true }),

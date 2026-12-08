@@ -4,6 +4,7 @@ import { getRuntime } from '@apiprofiler/node';
 import { PGlite } from '@electric-sql/pglite';
 import { PGLiteSocketServer } from '@electric-sql/pglite-socket';
 import bunyan from 'bunyan';
+import express from 'express';
 import pg from 'pg';
 import pino from 'pino';
 import winston from 'winston';
@@ -36,8 +37,16 @@ const upstream = createServer((_request, response) => {
 });
 const upstreamPort = await listen(upstream);
 
+const expressApp = express();
+expressApp.use(express.json());
+expressApp.get('/express/hello', function hello(_request, response) {
+  response.send('hello');
+});
+
 const app = createServer(async (request, response) => {
-  if (request.url === '/orders') {
+  if (request.url.startsWith('/express/')) {
+    expressApp(request, response);
+  } else if (request.url === '/orders') {
     for (let order = 1; order <= 5; order++) {
       await client.query('SELECT * FROM items WHERE order_id = $1', [order]);
     }
@@ -70,7 +79,7 @@ const port = await listen(app);
 const tokens = {};
 for (const path of scenario === 'crash'
   ? ['/orders', '/crash']
-  : ['/orders', '/proxy', '/fail', '/logs']) {
+  : ['/orders', '/proxy', '/fail', '/logs', '/express/hello']) {
   const response = await fetch(`http://localhost:${port}${path}`).catch(() => undefined);
   tokens[path] = response?.headers.get('x-debug-token') ?? null;
   await response?.text();
