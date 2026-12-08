@@ -40,11 +40,30 @@ const app = express();
 app.use(profiler());
 app.use(express.json());
 
-app.get('/', (_request, response) => {
-  response.type('html').send(`<!doctype html><title>Shop</title><h1>Shop demo</h1><ul>
-<li><a href="/api/orders">/api/orders</a> (N+1)</li><li><a href="/api/orders/3">/api/orders/3</a></li>
-<li><a href="/api/weather">/api/weather</a> (outgoing call)</li><li><a href="/api/fail">/api/fail</a> (error)</li>
-<li><a href="/api/slow">/api/slow</a> (blocked event loop)</li><li><a href="/_profiler">/_profiler</a></li></ul>`);
+app.get('/', function home(_request, response) {
+  response.type('html').send(`<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Shop demo</title></head>
+<body>
+<h1>Shop demo</h1>
+<ul>
+<li><a href="/api/orders">/api/orders</a>: an N+1</li>
+<li><a href="/api/orders/3">/api/orders/3</a>: a dump and a measured section</li>
+<li><a href="/api/weather">/api/weather</a>: an outgoing call, profiled on both sides</li>
+<li><a href="/api/fail">/api/fail</a>: an error with a cause</li>
+<li><a href="/api/slow">/api/slow</a>: a blocked event loop</li>
+<li><a href="/_profiler">/_profiler</a>: the profiler</li>
+</ul>
+<button type="button" id="load">Load order 3 with fetch()</button>
+<pre id="result"></pre>
+<script>
+document.getElementById('load').addEventListener('click', async () => {
+  const response = await fetch('/api/orders/3');
+  document.getElementById('result').textContent = JSON.stringify(await response.json(), null, 2);
+});
+</script>
+</body>
+</html>`);
 });
 
 app.get('/api/orders', async function listOrders(_request, response) {
