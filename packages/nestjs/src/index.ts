@@ -1,6 +1,6 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import type { ValidationInput } from '@apiprofiler/core';
-import type { ProfilerOptions } from '@apiprofiler/node';
+import type { ActiveProfile, GuardDecision, ValidationInput } from '@apiprofiler/core';
+import type { ProfilerOptions, Runtime } from '@apiprofiler/node';
 import {
   expressRoutes,
   getRuntime,
@@ -12,6 +12,7 @@ import {
 } from '@apiprofiler/node';
 import type {
   CallHandler,
+  CanActivate,
   DynamicModule,
   ExecutionContext,
   MiddlewareConsumer,
@@ -21,8 +22,9 @@ import type {
 } from '@nestjs/common';
 import { Injectable, Module, RequestMethod } from '@nestjs/common';
 import { APP_INTERCEPTOR } from '@nestjs/core';
+import { GuardsConsumer } from '@nestjs/core/guards/guards-consumer.js';
 import type { Observable } from 'rxjs';
-import { catchError, throwError } from 'rxjs';
+import { catchError, lastValueFrom, throwError } from 'rxjs';
 
 export type { ProfileOfOptions, ProfilerOptions, ResponseLike } from '@apiprofiler/node';
 export { profileOf } from '@apiprofiler/node';
@@ -108,6 +110,112 @@ function validationFailure(error: unknown): ValidationInput | undefined {
   }
 }
 
+const WATCHED = Symbol.for('apiprofiler.nestjs.guards');
+
+/**
+ * Wraps Nest's guard runner, which every guard of an HTTP route goes through (global, controller and
+ * method guards), so that each guard's decision reaches the security panel. Each guard is handed
+ * over in a wrapper that times it and reads its answer; Nest still decides, from the same answers.
+ * The wrapper reads the running profiler when it is called: it outlives a profiler that stops.
+ */
+function watchGuards(): void {
+  const prototype = GuardsConsumer.prototype as GuardsConsumer & { [WATCHED]?: true };
+  if (prototype[WATCHED]) return;
+  const tryActivate = prototype.tryActivate;
+  Object.defineProperty(prototype, WATCHED, { value: true });
+  prototype.tryActivate = function tryActivate$(
+    this: GuardsConsumer,
+    guards: CanActivate[],
+    args: unknown[],
+    ...rest: unknown[]
+  ): Promise<boolean> {
+    const runtime = getRuntime();
+    const type = rest[2];
+    let watched = guards;
+    if (runtime !== undefined && (type === undefined || type === 'http') && guards?.length > 0) {
+      const request = args[0] as { raw?: object } | undefined;
+      const profile =
+        typeof request === 'object' && request !== null
+          ? profileOfRequest(request.raw ?? request)
+          : undefined;
+      if (profile !== undefined)
+        watched = guards.map((guard) => ({
+          canActivate: (context: ExecutionContext) => decide(runtime, profile, guard, context),
+        }));
+    }
+    return (tryActivate as (...all: unknown[]) => Promise<boolean>).call(
+      this,
+      watched,
+      args,
+      ...rest,
+    );
+  };
+}
+
+/** Runs one guard, and records what it decided and how long it took. */
+function decide(
+  runtime: Runtime,
+  profile: ActiveProfile,
+  guard: CanActivate,
+  context: ExecutionContext,
+): boolean | Promise<boolean> {
+  const name = guardName(guard);
+  const started = runtime.recorder.now();
+  const record = (decision: GuardDecision['decision'], error?: unknown): void => {
+    profile.addGuardDecision({
+      name,
+      decision,
+      startTime: started,
+      durationMs: runtime.recorder.now() - started,
+      ...(error === undefined
+        ? {}
+        : {
+            error:
+              error instanceof Error ? `${error.name}: ${error.message}` : String(error as unknown),
+          }),
+    });
+  };
+  let result: unknown;
+  try {
+    result = guard.canActivate(context);
+  } catch (error) {
+    record('error', error);
+    throw error;
+  }
+  if (typeof result === 'boolean') {
+    record(result ? 'granted' : 'denied');
+    return result;
+  }
+  // As Nest does: an Observable's last value, or what a promise gives.
+  const pending =
+    typeof (result as { subscribe?: unknown } | null)?.subscribe === 'function'
+      ? lastValueFrom(result as Observable<unknown>)
+      : Promise.resolve(result);
+  return pending.then(
+    (value) => {
+      // Nest reads the answer as a truth value.
+      record(value ? 'granted' : 'denied');
+      return Boolean(value);
+    },
+    (error: unknown) => {
+      record('error', error);
+      throw error;
+    },
+  );
+}
+
+/** The guard's class; `AuthGuard('jwt')` of @nestjs/passport is a mixin named with a random id. */
+function guardName(guard: CanActivate): string {
+  const name = (guard as { constructor?: { name?: unknown } }).constructor?.name;
+  if (typeof name !== 'string' || name === '' || name === 'Object') return 'guard';
+  if (
+    /^[\w-]{21}$/.test(name) &&
+    typeof (guard as { getAuthenticateOptions?: unknown }).getAuthenticateOptions === 'function'
+  )
+    return 'AuthGuard';
+  return name;
+}
+
 /** Serves the profiler under its path; every other request goes on. */
 export class ProfilerMiddleware implements NestMiddleware {
   use(
@@ -137,6 +245,7 @@ Injectable()(ProfilerMiddleware);
 export class ProfilerModule implements NestModule {
   static forRoot(options: ProfilerOptions = {}): DynamicModule {
     const runtime = startAdapter('nestjs', options);
+    if (runtime !== undefined) watchGuards();
     return {
       module: ProfilerModule,
       global: true,

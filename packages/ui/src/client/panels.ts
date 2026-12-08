@@ -313,32 +313,14 @@ export function panelsOf(profile: Profile): Panel[] {
       id: 'security',
       title: 'Security',
       icon: 'user',
-      ...(security === undefined ? {} : { badge: security.label }),
+      ...(security === undefined ? {} : securityBadge(security)),
       empty: security === undefined,
       render: () =>
         security === undefined
           ? none(
               'No user: the request was anonymous, or the user is not on request.user (see the getUser option).',
             )
-          : [
-              section(
-                'User',
-                keyValues([
-                  ['User', security.label],
-                  [
-                    'Roles',
-                    security.roles.length === 0
-                      ? '–'
-                      : h(
-                          'span',
-                          {},
-                          security.roles.map((role) => h('span', { class: 'tag' }, role)),
-                        ),
-                  ],
-                ]),
-              ),
-              section('Object', h('div', { class: 'card-body' }, valueTree(security.user))),
-            ],
+          : securityPanel(security),
     },
     {
       id: 'routing',
@@ -1284,6 +1266,93 @@ function viewsPanel(views: ViewsCollector): Child {
       { class: 'hint' },
       'The names of the data given to each template; the values are not kept.',
     ),
+  ];
+}
+
+/** The user's name, or the guard that refused an anonymous request. */
+function securityBadge(security: SecurityCollector): { badge?: string; badgeClass?: string } {
+  const refused = security.guards?.find((guard) => guard.decision !== 'granted');
+  return {
+    ...(security.label === undefined
+      ? refused === undefined
+        ? {}
+        : { badge: refused.decision === 'denied' ? 'denied' : 'refused' }
+      : { badge: security.label }),
+    ...(refused === undefined ? {} : { badgeClass: 'count-error' }),
+  };
+}
+
+function securityPanel(security: SecurityCollector): Child {
+  const guards = security.guards ?? [];
+  return [
+    section(
+      'User',
+      keyValues([
+        ['User', security.label ?? 'anonymous'],
+        [
+          'Roles',
+          security.roles.length === 0
+            ? '–'
+            : h(
+                'span',
+                {},
+                security.roles.map((role) => h('span', { class: 'tag' }, role)),
+              ),
+        ],
+        ...(security.strategies === undefined
+          ? []
+          : ([
+              [
+                'Authentication',
+                h(
+                  'span',
+                  {},
+                  security.strategies.map((name) => h('span', { class: 'tag' }, name)),
+                ),
+              ],
+            ] as const)),
+      ]),
+    ),
+    guards.length === 0
+      ? null
+      : section(
+          'Guards',
+          dropped(security.dropped, 'guard'),
+          dataTable(
+            ['Time', 'Guard', 'Decision', 'Duration'],
+            guards.map((guard) =>
+              h(
+                'tr',
+                {},
+                h('td', {}, at(guard.start)),
+                h(
+                  'td',
+                  {},
+                  chip(guard.name, 'Copy the guard name'),
+                  guard.error === undefined ? null : h('div', { class: 'error-text' }, guard.error),
+                ),
+                h(
+                  'td',
+                  {},
+                  h(
+                    'span',
+                    { class: guard.decision === 'granted' ? 'tag tag-ok' : 'tag tag-error' },
+                    guard.decision === 'error' ? 'threw' : guard.decision,
+                  ),
+                ),
+                h('td', { class: 'num' }, duration(guard.durationMs)),
+              ),
+            ),
+          ),
+          h(
+            'p',
+            { class: 'hint' },
+            'In the order they ran: a guard that denies or throws stops the request, and the guards after it do not run.',
+          ),
+        ),
+    security.user === undefined
+      ? null
+      : section('Object', h('div', { class: 'card-body' }, valueTree(security.user))),
   ];
 }
 

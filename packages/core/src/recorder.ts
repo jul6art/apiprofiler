@@ -17,6 +17,7 @@ import type {
   GraphqlCollector,
   GraphqlOperation,
   GraphqlResolver,
+  GuardDecision,
   HttpCallRecord,
   HttpClientCollector,
   LogEntry,
@@ -76,6 +77,7 @@ export interface Limits {
   readonly graphqlOperations: number;
   readonly graphqlResolvers: number;
   readonly events: number;
+  readonly guards: number;
   /** Bytes kept of a request or response body. */
   readonly bodyBytes: number;
   /** Characters kept of a span attribute. */
@@ -98,6 +100,7 @@ export const DEFAULT_LIMITS: Limits = {
   graphqlOperations: 100,
   graphqlResolvers: 2000,
   events: 500,
+  guards: 100,
   bodyBytes: 64 * 1024,
   attributeLength: 2000,
 };
@@ -208,6 +211,14 @@ export interface GraphqlResolverInput {
   readonly field: string;
   readonly path: string;
   readonly returnType?: string;
+  readonly startTime: number;
+  readonly durationMs: number;
+  readonly error?: string;
+}
+
+export interface GuardInput {
+  readonly name: string;
+  readonly decision: GuardDecision['decision'];
   readonly startTime: number;
   readonly durationMs: number;
   readonly error?: string;
@@ -497,7 +508,9 @@ export class ActiveProfile {
   routes: readonly RouteEntry[] | undefined;
   /** Exit code of a command profile. */
   exitCode: number | undefined;
-  #security: SecurityCollector | undefined;
+  #user: Pick<SecurityCollector, 'label' | 'roles' | 'user'> | undefined;
+  readonly #guards: GuardDecision[] = [];
+  readonly #strategies: string[] = [];
 
   readonly #recorder: Recorder;
   #state: State = 'open';
@@ -616,7 +629,7 @@ export class ActiveProfile {
       )
         .filter((role): role is string => typeof role === 'string' && role !== '')
         .slice(0, 50);
-      this.#security = {
+      this.#user = {
         label,
         roles,
         user: serialize(user, {
@@ -624,6 +637,29 @@ export class ActiveProfile {
           maxDepth: 4,
         }),
       };
+    });
+  }
+
+  /** What a guard decided, in the order the guards ran. */
+  addGuardDecision(input: GuardInput): void {
+    this.#record(() => {
+      if (!this.#hasRoom('security', this.#guards.length, this.#recorder.limits.guards)) return;
+      this.#guards.push({
+        name: input.name.slice(0, 200),
+        decision: input.decision,
+        start: this.offset(input.startTime),
+        durationMs: input.durationMs,
+        ...(input.error === undefined ? {} : { error: input.error.slice(0, 1000) }),
+      });
+    });
+  }
+
+  /** An authentication strategy the request was tried with: passport's `jwt`. */
+  addAuthStrategy(name: string): void {
+    this.#record(() => {
+      if (this.#recorder.disabled.has('security')) return;
+      if (this.#strategies.includes(name) || this.#strategies.length >= 20) return;
+      this.#strategies.push(name.slice(0, 100));
     });
   }
 
@@ -1044,7 +1080,17 @@ export class ActiveProfile {
       collectors['config'] =
         this.framework === undefined ? config : { ...config, framework: this.framework };
     }
-    if (this.#security !== undefined) collectors['security'] = this.#security;
+    if (this.#user !== undefined || this.#guards.length > 0 || this.#strategies.length > 0) {
+      const security: SecurityCollector = withDropped(
+        {
+          ...(this.#user ?? { roles: [] }),
+          ...(this.#strategies.length === 0 ? {} : { strategies: this.#strategies }),
+          ...(this.#guards.length === 0 ? {} : { guards: this.#guards }),
+        },
+        this.#dropped['security'],
+      );
+      collectors['security'] = security;
+    }
     if (this.routes !== undefined && this.routes.length > 0) {
       const routing: RoutingCollector = {
         ...(this.route === undefined ? {} : { route: this.route }),
@@ -1114,9 +1160,9 @@ export class ActiveProfile {
         ...(request?.ip === undefined ? {} : { ip: request.ip }),
         ...(this.name === undefined ? {} : { name: this.name }),
         ...(this.exitCode === undefined ? {} : { exitCode: this.exitCode }),
-        ...(this.#security === undefined || this.#recorder.disabled.has('security')
+        ...(this.#user?.label === undefined || this.#recorder.disabled.has('security')
           ? {}
-          : { user: this.#security.label }),
+          : { user: this.#user.label }),
         ...(this.redirectedFrom === undefined ? {} : { redirectedFrom: this.redirectedFrom }),
         counts,
         alerts: alertCodes(alerts),

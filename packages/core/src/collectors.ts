@@ -341,13 +341,30 @@ export interface GraphqlCollector {
   readonly dropped?: number;
 }
 
-/** The user a request was made as. */
+/** What a guard decided about a request. */
+export interface GuardDecision {
+  /** The guard's class: `RolesGuard`. */
+  readonly name: string;
+  /** `error` when the guard threw (an `UnauthorizedException`, say) instead of answering. */
+  readonly decision: 'granted' | 'denied' | 'error';
+  readonly start: number;
+  readonly durationMs: number;
+  /** The exception the guard threw. */
+  readonly error?: string;
+}
+
+/** The user a request was made as, how it was authenticated, and what its guards decided. */
 export interface SecurityCollector {
-  /** A short name: the user's username, email, name or id. */
-  readonly label: string;
+  /** A short name: the user's username, email, name or id. Absent for an anonymous request. */
+  readonly label?: string;
   readonly roles: readonly string[];
-  /** The user object, serialized and redacted. */
-  readonly user: SerializedValue;
+  /** The user object, serialized and redacted. Absent for an anonymous request. */
+  readonly user?: SerializedValue;
+  /** The authentication strategies tried, in order: passport's `jwt`, `local`. */
+  readonly strategies?: readonly string[];
+  /** The guards that ran, in order: a guard that denied or threw is the last. */
+  readonly guards?: readonly GuardDecision[];
+  readonly dropped?: number;
 }
 
 /** A route of the application's table. */

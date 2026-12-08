@@ -1517,6 +1517,11 @@ table {
   color: var(--ok);
   border-color: transparent;
 }
+.tag-error {
+  background: var(--error-soft);
+  color: var(--error);
+  border-color: transparent;
+}
 .data td .tag {
   margin: 1px 4px 1px 0;
 }

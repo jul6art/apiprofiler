@@ -72,8 +72,9 @@ rendered from a template and an e-mail.
   - database: PostgreSQL, MySQL, MongoDB and Oracle drivers, with Knex, Prisma, TypeORM, Sequelize,
     Drizzle or Mongoose over them, each query listed once, and N+1, duplicate and slow query
     detection;
-  - outgoing HTTP, `dump()`, routing (the matched route and the whole table), security (the user and
-    their roles), configuration;
+  - outgoing HTTP, `dump()`, routing (the matched route and the whole table), security (the user,
+    their roles, the passport strategies tried and the decision of each NestJS guard),
+    configuration;
   - when the request has some: cache calls with their hits and misses (ioredis, node-redis,
     memcached, cache-manager, which NestJS's cache module uses), messages sent (amqplib, kafkajs),
     e-mails (nodemailer, with a preview of the HTML in a sandbox that runs no script and fetches
@@ -139,9 +140,9 @@ rendered from a template and an e-mail.
 
 Next: the spec's v2 (translations, serializer, migrations, Socket.IO, LLM calls, custom collectors).
 
-Not covered yet: the validation and views of Hono (no generic hook), the decision of each NestJS
-guard, BullMQ (its telemetry is opt-in), Mongoose's own spans (its queries are seen through the
-MongoDB driver), Bun and Deno. Oracle is instrumented, without an Oracle database in the test suite.
+Not covered yet: the validation and views of Hono (no generic hook), BullMQ (its telemetry is
+opt-in), Mongoose's own spans (its queries are seen through the MongoDB driver), Bun and Deno.
+Oracle is instrumented, without an Oracle database in the test suite.
 
 Options are optional: an `apiprofiler.config.ts` at the root of the project (or `.mjs`, `.json`…),
 or the adapter's call, sets the path, the ignored requests, body capture, redaction, the editor of

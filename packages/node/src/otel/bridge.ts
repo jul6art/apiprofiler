@@ -34,6 +34,7 @@ import { useProcessor, warnOnForeignProvider } from './attach.ts';
 import { CacheManagerInstrumentation } from './cache-manager.ts';
 import { ProfileLogProcessor } from './logs.ts';
 import { NodemailerInstrumentation } from './nodemailer.ts';
+import { PassportInstrumentation } from './passport.ts';
 import { PgPoolInstrumentation } from './pg-explain.ts';
 import { ProfileSpanProcessor } from './processor.ts';
 import {
@@ -134,6 +135,8 @@ function instrumentations(runtime: Runtime): Instrumentation[] {
     new AmqplibInstrumentation(),
     new KafkaJsInstrumentation(),
     ...unless('mails', () => [new NodemailerInstrumentation(runtime)]),
+    // The authentication strategies of the security panel.
+    ...unless('security', () => [new PassportInstrumentation()]),
     // The lifecycle of a request, in the timeline: middlewares and handlers, hooks, guards.
     new ExpressInstrumentation(),
     new NestInstrumentation(),

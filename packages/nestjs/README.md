@@ -14,7 +14,8 @@ import { ProfilerModule } from '@apiprofiler/nestjs';
 export class AppModule {}
 ```
 
-The module adds what only NestJS knows to each profile (route, controller and method, errors) and
-serves the profiler under `/_profiler`. NestJS 10 to 12, on Express or Fastify.
+The module adds what only NestJS knows to each profile (route, controller and method, errors, the
+decision of each guard, the inputs pipes refused) and serves the profiler under `/_profiler`. NestJS
+10 to 12, on Express or Fastify.
 
 Setup, panels and options: the [apiprofiler README](https://github.com/jul6art/apiprofiler#readme).

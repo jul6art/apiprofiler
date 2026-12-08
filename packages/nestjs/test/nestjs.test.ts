@@ -1,24 +1,34 @@
 import 'reflect-metadata';
 import { readFile } from 'node:fs/promises';
+import type { IncomingMessage } from 'node:http';
+import { createRequire } from 'node:module';
 import type { AddressInfo } from 'node:net';
 import { fileURLToPath } from 'node:url';
-import type { MemoryStorage } from '@apiprofiler/core';
+import type { SecurityCollector } from '@apiprofiler/core';
+import { MemoryStorage } from '@apiprofiler/core';
 import { getRuntime } from '@apiprofiler/node';
 import { adapterSuite } from '@apiprofiler/test-suite';
-import type { PipeTransform } from '@nestjs/common';
+import type { CanActivate, ExecutionContext, PipeTransform } from '@nestjs/common';
 import {
   BadRequestException,
   Body,
   Controller,
   Get,
+  Injectable,
   Module,
   Param,
   Post,
   Render,
+  UnauthorizedException,
+  UseGuards,
 } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
+import { AuthGuard } from '@nestjs/passport';
 import type { NestExpressApplication } from '@nestjs/platform-express';
-import { ProfilerModule } from '../src/index.ts';
+import type { Observable } from 'rxjs';
+import { of } from 'rxjs';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { ProfilerModule, profileOf } from '../src/index.ts';
 
 // Decorators applied as functions: the tests run without TypeScript's decorator syntax.
 class UsersController {
@@ -113,4 +123,138 @@ adapterSuite({
       },
     };
   },
+});
+
+/** Signs in whoever sends `x-user`, with the roles of `x-roles`; refuses everyone else. */
+class TokenGuard implements CanActivate {
+  canActivate(context: ExecutionContext): boolean {
+    const request = context.switchToHttp().getRequest<IncomingMessage & { user?: object }>();
+    const username = request.headers['x-user'];
+    if (typeof username !== 'string') throw new UnauthorizedException();
+    request.user = { username, roles: String(request.headers['x-roles'] ?? '').split(',') };
+    return true;
+  }
+}
+Injectable()(TokenGuard);
+
+/** Lets admins in, with an Observable as Nest allows. */
+class RolesGuard implements CanActivate {
+  canActivate(context: ExecutionContext): Observable<boolean> {
+    const { user } = context.switchToHttp().getRequest<{ user: { roles: string[] } }>();
+    return of(user.roles.includes('admin'));
+  }
+}
+Injectable()(RolesGuard);
+
+class AdminController {
+  admin(): string {
+    return 'welcome';
+  }
+
+  me(): string {
+    return 'me';
+  }
+}
+Controller()(AdminController);
+const adminMethod = (name: keyof AdminController) =>
+  [
+    AdminController.prototype,
+    name,
+    Object.getOwnPropertyDescriptor(AdminController.prototype, name) as PropertyDescriptor,
+  ] as const;
+Get('admin')(...adminMethod('admin'));
+UseGuards(TokenGuard, RolesGuard)(...adminMethod('admin'));
+Get('me')(...adminMethod('me'));
+UseGuards(AuthGuard('header'))(...adminMethod('me'));
+
+// The passport that @nestjs/passport uses, with a strategy that signs in whoever sends `x-user`.
+const passport = createRequire(import.meta.url)('passport') as {
+  use(name: string, strategy: object): void;
+  Strategy: new () => { success(user: object): void; fail(status: number): void };
+};
+class HeaderStrategy extends passport.Strategy {
+  name = 'header';
+  authenticate(request: IncomingMessage): void {
+    const user = request.headers['x-user'];
+    if (typeof user === 'string') this.success({ username: user, roles: [] });
+    else this.fail(401);
+  }
+}
+passport.use('header', new HeaderStrategy());
+
+describe('nestjs guards', () => {
+  const storage = new MemoryStorage();
+  let url: string;
+  let close: () => Promise<void>;
+
+  beforeAll(async () => {
+    class GuardedModule {}
+    Module({
+      imports: [ProfilerModule.forRoot({ storage, port: 0 })],
+      controllers: [AdminController],
+    })(GuardedModule);
+    const app = await NestFactory.create<NestExpressApplication>(GuardedModule, { logger: false });
+    await app.listen(0, '127.0.0.1');
+    url = `http://localhost:${(app.getHttpServer().address() as AddressInfo).port}`;
+    close = async () => {
+      await app.close();
+      await getRuntime()?.stop();
+    };
+  });
+  afterAll(async () => {
+    await close();
+  });
+
+  const security = async (path: string, headers: Record<string, string> = {}) => {
+    const response = await fetch(`${url}${path}`, { headers });
+    const profile = await profileOf(response, { storage });
+    return {
+      status: response.status,
+      security: profile.collectors['security'] as SecurityCollector,
+    };
+  };
+
+  it('records the decision of each guard, in order, up to the one that refuses', async () => {
+    const anonymous = await security('/admin');
+    expect(anonymous.status).toBe(401);
+    expect(anonymous.security).toEqual({
+      roles: [],
+      guards: [
+        {
+          name: 'TokenGuard',
+          decision: 'error',
+          start: expect.any(Number),
+          durationMs: expect.any(Number),
+          error: 'UnauthorizedException: Unauthorized',
+        },
+      ],
+    });
+
+    const user = await security('/admin', { 'x-user': 'bob', 'x-roles': 'editor' });
+    expect(user.status).toBe(403);
+    expect(user.security).toMatchObject({
+      label: 'bob',
+      roles: ['editor'],
+      guards: [
+        { name: 'TokenGuard', decision: 'granted' },
+        { name: 'RolesGuard', decision: 'denied' },
+      ],
+    });
+
+    const admin = await security('/admin', { 'x-user': 'ada', 'x-roles': 'admin' });
+    expect(admin.status).toBe(200);
+    expect(admin.security.guards?.map((guard) => guard.decision)).toEqual(['granted', 'granted']);
+  });
+
+  it("names @nestjs/passport's guard after AuthGuard, not after its random class name", async () => {
+    const refused = await security('/me');
+    expect(refused.status).toBe(401);
+    expect(refused.security.guards).toMatchObject([{ name: 'AuthGuard', decision: 'error' }]);
+    const signedIn = await security('/me', { 'x-user': 'ada' });
+    expect(signedIn.status).toBe(200);
+    expect(signedIn.security).toMatchObject({
+      label: 'ada',
+      guards: [{ name: 'AuthGuard', decision: 'granted' }],
+    });
+  });
 });

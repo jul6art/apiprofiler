@@ -420,6 +420,53 @@ describe('Recorder', () => {
     });
   });
 
+  it('records the guards and strategies of a request, with or without a user', async () => {
+    const { recorder, storage, clock } = createTestRecorder();
+    const anonymous = recorder.open({ type: 'request' });
+    anonymous.addAuthStrategy('jwt');
+    anonymous.addAuthStrategy('jwt');
+    anonymous.addGuardDecision({
+      name: 'JwtAuthGuard',
+      decision: 'error',
+      startTime: clock.now + 2,
+      durationMs: 1.5,
+      error: 'UnauthorizedException: Unauthorized',
+    });
+    anonymous.end();
+    const signedIn = recorder.open({ type: 'request' });
+    signedIn.setUser({ username: 'ada', roles: ['admin'] });
+    signedIn.addGuardDecision({
+      name: 'RolesGuard',
+      decision: 'denied',
+      startTime: 0,
+      durationMs: 0,
+    });
+    signedIn.end();
+    await recorder.flush();
+    const first = await storage.read(anonymous.token);
+    expect(first?.collectors['security']).toEqual({
+      roles: [],
+      strategies: ['jwt'],
+      guards: [
+        {
+          name: 'JwtAuthGuard',
+          decision: 'error',
+          start: 2,
+          durationMs: 1.5,
+          error: 'UnauthorizedException: Unauthorized',
+        },
+      ],
+    });
+    expect(first?.summary.user).toBeUndefined();
+    const second = await storage.read(signedIn.token);
+    expect(second?.collectors['security']).toMatchObject({
+      label: 'ada',
+      roles: ['admin'],
+      guards: [{ name: 'RolesGuard', decision: 'denied' }],
+    });
+    expect(second?.summary.user).toBe('ada');
+  });
+
   it('writes the newer panels only when they have something to show', async () => {
     const { recorder, storage } = createTestRecorder();
     const profile = recorder.open({ type: 'request' });
