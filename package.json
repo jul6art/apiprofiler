@@ -1,31 +1,15 @@
 {
-  "name": "apiprofiler",
-  "version": "0.0.1",
+  "name": "@apiprofiler/monorepo",
+  "private": true,
   "description": "A per-request profiler for JavaScript backends (Express, Fastify, NestJS, Hono), with a toolbar, a web UI and an MCP server. Work in progress.",
-  "keywords": [
-    "profiler",
-    "web-profiler",
-    "debug-toolbar",
-    "opentelemetry",
-    "mcp",
-    "express",
-    "fastify",
-    "nestjs",
-    "hono"
-  ],
   "homepage": "https://github.com/apiprofiler/apiprofiler#readme",
-  "bugs": {
-    "url": "https://github.com/apiprofiler/apiprofiler/issues"
-  },
   "repository": {
     "type": "git",
     "url": "git+https://github.com/apiprofiler/apiprofiler.git"
   },
   "license": "MIT",
-  "author": "Jul6art",
-  "files": [
-    "README.md",
-    "LICENSE"
+  "workspaces": [
+    "packages/*"
   ],
   "engines": {
     "node": ">=22.15.0"

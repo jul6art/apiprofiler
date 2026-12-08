@@ -8,12 +8,12 @@ web UI; coding agents read the same profiles through an MCP server.
 
 - **Frameworks:** Express, Fastify, NestJS and Hono, plus a generic mode for any `node:http` server.
 - **Collection:** automatic, through OpenTelemetry instrumentations and Node diagnostics channels.
-- **Install:** one dev dependency and one command, `npx apiprofiler init`.
+- **Install:** one command, `npm init @apiprofiler`.
 
 ## Status
 
-Work in progress: there is nothing to install yet. The `apiprofiler` package and the
-`@apiprofiler` npm scope are reserved for this project.
+Work in progress: there is nothing to install yet. The `@apiprofiler` npm scope is reserved for this
+project: `@apiprofiler/cli` (the `apiprofiler` command) and `@apiprofiler/create` (`npm init @apiprofiler`).
 
 ## License
 
