@@ -34,7 +34,8 @@ npm run demo
 ```
 
 Then open <http://localhost:3000> and <http://localhost:3000/_profiler>: a small shop on Express
-and an in-memory Postgres, with an N+1, an outgoing call, an error and a blocked event loop.
+and an in-memory Postgres, with an N+1, an outgoing call, an error, a blocked event loop, a page
+rendered from a template and an e-mail.
 
 ## What it does
 
@@ -60,11 +61,16 @@ and an in-memory Postgres, with an N+1, an outgoing call, an error and a blocked
 - **Panels:** request and response, timeline (with the middlewares, hooks and guards of Express,
   Fastify and NestJS), exceptions, logs (console, pino, winston, bunyan), outgoing HTTP, database
   (with N+1, duplicate and slow query detection), `dump()`, routing (the matched route and the whole
-  table), security (the user and their roles) and configuration; validation, views, cache, queues and
-  e-mails come next. Every piece of code has its Copy button: queries with their values, the request
-  as cURL, logs, stacks, and an error as Markdown for an agent.
+  table), security (the user and their roles) and configuration. Then, when the request has some:
+  cache calls (Redis through ioredis or node-redis), messages sent (RabbitMQ through amqplib, Kafka
+  through kafkajs), e-mails (nodemailer, with a preview of the HTML in a sandbox that runs no script
+  and fetches nothing), inputs the framework refused (Fastify's schemas, NestJS pipes) and templates
+  rendered (Express's `res.render`, NestJS's `@Render()`). Every piece of code has its Copy button:
+  queries with their values, the request as cURL, logs, stacks, and an error as Markdown for an
+  agent.
 - **Toolbar:** with an adapter, HTML pages get a bar at the bottom with the figures of their profile
-  and the fetch and XHR calls they make, each linked to its own profile.
+  and the fetch and XHR calls they make, each linked to its own profile. A frontend served by Vite
+  gets the same bar, listing its calls to the API, with `@apiprofiler/vite`.
 - **Commands:** `npx apiprofiler run -- node scripts/migrate.js` profiles a script, a migration or a
   job as a whole, with its exit code.
 - **For coding agents:** an MCP server, over HTTP (`/_profiler/mcp`) and stdio (`npx apiprofiler mcp`),
@@ -82,19 +88,18 @@ and an in-memory Postgres, with an N+1, an outgoing call, an error and a blocked
 
 ## Packages
 
-| Package                                                | Role                                                                        | Status  |
-| ------------------------------------------------------ | --------------------------------------------------------------------------- | ------- |
-| `@apiprofiler/core`                                    | Profile model, recorder, detections, masking, file storage                  | built   |
-| `@apiprofiler/node`                                    | Preload: OpenTelemetry instrumentations, diagnostics channels, generic mode | built   |
-| `@apiprofiler/express`, `/fastify`, `/nestjs`, `/hono` | Framework adapters, all passing one test suite                              | built   |
-| `@apiprofiler/ui`                                      | Web UI, precompiled, served locally                                         | built   |
-| `@apiprofiler/mcp`                                     | MCP server, over HTTP and stdio                                             | built   |
-| `@apiprofiler/cli`                                     | The `apiprofiler` command: `init`, `dev`, `mcp`                             | built   |
-| `@apiprofiler/create`                                  | `npm init @apiprofiler`                                                     | built   |
-| `@apiprofiler/vite`                                    | Toolbar for frontends served by Vite                                        | planned |
+| Package                                                | Role                                                                        | Status |
+| ------------------------------------------------------ | --------------------------------------------------------------------------- | ------ |
+| `@apiprofiler/core`                                    | Profile model, recorder, detections, masking, file storage                  | built  |
+| `@apiprofiler/node`                                    | Preload: OpenTelemetry instrumentations, diagnostics channels, generic mode | built  |
+| `@apiprofiler/express`, `/fastify`, `/nestjs`, `/hono` | Framework adapters, all passing one test suite                              | built  |
+| `@apiprofiler/ui`                                      | Web UI, precompiled, served locally                                         | built  |
+| `@apiprofiler/mcp`                                     | MCP server, over HTTP and stdio                                             | built  |
+| `@apiprofiler/cli`                                     | The `apiprofiler` command: `init`, `dev`, `run`, `mcp`                      | built  |
+| `@apiprofiler/create`                                  | `npm init @apiprofiler`                                                     | built  |
+| `@apiprofiler/vite`                                    | Toolbar for frontends served by Vite                                        | built  |
 
-Next: the cache, queue, e-mail, validation and view panels, the Vite plugin for separate frontends,
-and the first release on npm.
+Next: the first release on npm.
 
 Options are optional: an `apiprofiler.config.ts` at the root of the project (or `.mjs`, `.json`…),
 or the adapter's call, sets the path, the ignored requests, body capture, redaction, the editor of
