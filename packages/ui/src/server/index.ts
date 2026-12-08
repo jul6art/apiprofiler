@@ -57,11 +57,12 @@ export async function handleUiRequest(
   if (subPath.startsWith('/assets/')) return asset(subPath.slice(1));
   if (subPath === '/api/profiles') return json(await storage.list(listQuery(url.searchParams)));
 
-  const api = /^\/api\/profiles\/([0-9a-z]{14})(\/children)?$/.exec(subPath);
+  const api = /^\/api\/profiles\/([0-9a-z]{14})(\/children|\/summary)?$/.exec(subPath);
   if (api !== null) {
     const token = api[1] as string;
-    if (api[2] !== undefined) return json(await storage.list({ parentToken: token, limit: 100 }));
-    const profile = await storage.read(token);
+    if (api[2] === '/children') return json(await storage.list({ parentToken: token, limit: 100 }));
+    const profile =
+      api[2] === '/summary' ? await storage.readHeader(token) : await storage.read(token);
     if (profile !== undefined) return json(profile);
     const pending = Date.now() - tokenTime(token) < WRITE_DELAY_MS;
     return json(

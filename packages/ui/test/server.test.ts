@@ -80,6 +80,12 @@ describe('handleUiRequest', () => {
       token: string;
     }[];
     expect(children.map((header) => header.token)).toEqual([child.token]);
+    const summary = (await (await get(`/api/profiles/${child.token}/summary`))?.json()) as Record<
+      string,
+      unknown
+    >;
+    expect(summary['token']).toBe(child.token);
+    expect(summary['collectors']).toBeUndefined();
   });
 
   it('says when a recent profile is still being written', async () => {
