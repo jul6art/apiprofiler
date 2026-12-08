@@ -70,6 +70,8 @@ and an in-memory Postgres, with an N+1, an outgoing call, an error and a blocked
   application's exporters keep every span. `APIPROFILER_OTEL=own|attach|off` overrides the choice.
 - **Local only:** a development tool. Profiles stay in `.apiprofiler/` on your machine, secrets are
   masked before anything is written, and nothing is sent anywhere.
+  Turning it on in production takes `APIPROFILER_ENABLED=1` and an access token, `APIPROFILER_TOKEN`,
+  which the UI and the MCP server then require.
 
 ## Packages
 
