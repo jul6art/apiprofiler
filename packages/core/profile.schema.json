@@ -1375,6 +1375,10 @@
           "description": "Messages of realtime connections, received and sent; absent before 1.1.",
           "type": "number"
         },
+        "transitions": {
+          "description": "Transitions of state machines; absent before 1.1.",
+          "type": "number"
+        },
         "translations": {
           "description": "Translation keys used, and those missing in the locale asked for; absent before 1.1.",
           "type": "number"
@@ -2444,6 +2448,54 @@
         "renders"
       ],
       "type": "object"
+    },
+    "WorkflowCollector": {
+      "additionalProperties": false,
+      "properties": {
+        "dropped": {
+          "type": "number"
+        },
+        "transitions": {
+          "items": {
+            "$ref": "#/definitions/WorkflowTransition"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "transitions"
+      ],
+      "type": "object"
+    },
+    "WorkflowTransition": {
+      "additionalProperties": false,
+      "description": "A transition of a state machine (XState): the event, and the states before and after.",
+      "properties": {
+        "event": {
+          "type": "string"
+        },
+        "from": {
+          "description": "The state before, as a path (`payment.pending`); absent when the machine starts.",
+          "type": "string"
+        },
+        "machine": {
+          "description": "The machine's id: `order`.",
+          "type": "string"
+        },
+        "start": {
+          "type": "number"
+        },
+        "to": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "machine",
+        "event",
+        "to",
+        "start"
+      ],
+      "type": "object"
     }
   },
   "description": "A profile as it is written, its built-in panels typed: the source of the published JSON schema (`@apiprofiler/core/profile.schema.json`). Another key of `collectors` is a custom panel.",
@@ -2524,6 +2576,9 @@
         },
         "views": {
           "$ref": "#/definitions/ViewsCollector"
+        },
+        "workflow": {
+          "$ref": "#/definitions/WorkflowCollector"
         }
       },
       "type": "object"

@@ -48,6 +48,7 @@ import {
   RESENT_ATTRIBUTE,
   rawHeader,
 } from './spans.ts';
+import { XStateInstrumentation } from './xstate.ts';
 
 /**
  * Registers the tracer provider, the context manager, the propagator and the instrumentations.
@@ -143,6 +144,8 @@ function instrumentations(runtime: Runtime): Instrumentation[] {
     // Socket.IO: each event received opens a profile; the realtime panel lists them, and the sent ones.
     ...unless('realtime', () => [new SocketIoInstrumentation()]),
     ...unless('mails', () => [new NodemailerInstrumentation(runtime)]),
+    // The transitions of the workflow panel.
+    ...unless('workflow', () => [new XStateInstrumentation()]),
     // The keys of the translation panel.
     ...unless('translation', () => [new I18nextInstrumentation()]),
     // The authentication strategies of the security panel.

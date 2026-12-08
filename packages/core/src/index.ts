@@ -55,6 +55,8 @@ export type {
   ValidationCollector,
   ValidationFailure,
   ViewsCollector,
+  WorkflowCollector,
+  WorkflowTransition,
 } from './collectors.ts';
 export { BUILT_IN_PANELS } from './collectors.ts';
 export type { ProfileComparison } from './compare.ts';
@@ -126,6 +128,7 @@ export type {
   SpanInput,
   TranslationInput,
   ValidationInput,
+  WorkflowInput,
 } from './recorder.ts';
 export { ActiveProfile, DEFAULT_LIMITS, Recorder } from './recorder.ts';
 export type { RedactOptions, Redactor } from './redact.ts';

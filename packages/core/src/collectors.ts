@@ -103,6 +103,22 @@ export interface HttpCallRecord {
   readonly profileLink?: string;
 }
 
+/** A transition of a state machine (XState): the event, and the states before and after. */
+export interface WorkflowTransition {
+  /** The machine's id: `order`. */
+  readonly machine: string;
+  readonly event: string;
+  /** The state before, as a path (`payment.pending`); absent when the machine starts. */
+  readonly from?: string;
+  readonly to: string;
+  readonly start: number;
+}
+
+export interface WorkflowCollector {
+  readonly transitions: readonly WorkflowTransition[];
+  readonly dropped?: number;
+}
+
 /** A translation key a request used, once per key, locale and outcome, with its count. */
 export interface TranslationRecord {
   readonly key: string;
@@ -580,6 +596,7 @@ export interface BuiltInCollectors {
   readonly realtime?: RealtimeCollector;
   readonly serializer?: SerializerCollector;
   readonly translation?: TranslationCollector;
+  readonly workflow?: WorkflowCollector;
 }
 
 /** Names of the built-in panels, in display order. */
@@ -602,6 +619,7 @@ export const BUILT_IN_PANELS: readonly (keyof BuiltInCollectors)[] = [
   'validation',
   'serializer',
   'translation',
+  'workflow',
   'views',
   'graphql',
   'llm',

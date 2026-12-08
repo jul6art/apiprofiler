@@ -34,6 +34,7 @@ import type {
   TranslationCollector,
   ValidationCollector,
   ViewsCollector,
+  WorkflowCollector,
 } from '@apiprofiler/core';
 import { BASE, CAN_EXPLAIN, explainQuery } from './api.ts';
 import type { Language } from './code.ts';
@@ -88,6 +89,7 @@ const BUILT_IN = new Set([
   'validation',
   'serializer',
   'translation',
+  'workflow',
   'views',
   'graphql',
   'llm',
@@ -119,6 +121,7 @@ export function panelsOf(profile: Profile): Panel[] {
   const realtime = collectors['realtime'] as RealtimeCollector | undefined;
   const serializer = collectors['serializer'] as SerializerCollector | undefined;
   const translation = collectors['translation'] as TranslationCollector | undefined;
+  const workflow = collectors['workflow'] as WorkflowCollector | undefined;
   // The lifecycle of the request: the middlewares, hooks and guards of the framework, in order.
   const lifecycle = profile.spans
     .filter((span) => span.category === 'middleware')
@@ -288,6 +291,40 @@ export function panelsOf(profile: Profile): Panel[] {
                 : {}),
             empty: false,
             render: () => graphqlPanel(profile, graphql),
+          },
+        ]),
+    ...(workflow === undefined
+      ? []
+      : [
+          {
+            id: 'workflow',
+            title: 'Workflow',
+            icon: 'workflow',
+            badge: String(workflow.transitions.length + (workflow.dropped ?? 0)),
+            empty: false,
+            render: () => [
+              dropped(workflow.dropped, 'transition'),
+              dataTable(
+                ['Time', 'Machine', 'Event', 'From', 'To'],
+                workflow.transitions.map((transition) =>
+                  h(
+                    'tr',
+                    {},
+                    h('td', {}, at(transition.start)),
+                    h('td', {}, h('b', {}, transition.machine)),
+                    h('td', {}, chip(transition.event, 'Copy the event')),
+                    h(
+                      'td',
+                      {},
+                      transition.from === undefined
+                        ? h('span', { class: 'tag' }, 'start')
+                        : h('code', {}, transition.from),
+                    ),
+                    h('td', {}, h('code', {}, transition.to)),
+                  ),
+                ),
+              ),
+            ],
           },
         ]),
     ...(translation === undefined

@@ -87,6 +87,8 @@ export interface ProfileCounts {
   readonly cacheCalls: number;
   readonly messages: number;
   readonly mails: number;
+  /** Transitions of state machines; absent before 1.1. */
+  readonly transitions?: number;
   /** Translation keys used, and those missing in the locale asked for; absent before 1.1. */
   readonly translations?: number;
   readonly missingTranslations?: number;

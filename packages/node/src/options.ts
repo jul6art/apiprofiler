@@ -21,6 +21,7 @@ export type CollectorName =
   | 'validation'
   | 'views'
   | 'translation'
+  | 'workflow'
   | 'graphql'
   | 'llm'
   | 'events';

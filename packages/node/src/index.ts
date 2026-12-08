@@ -35,3 +35,4 @@ export {
 export type { ProfileOfOptions, ResponseLike } from './testing.ts';
 export { profileOf } from './testing.ts';
 export { watchExpressViews } from './views.ts';
+export { xstateInspector } from './xstate.ts';

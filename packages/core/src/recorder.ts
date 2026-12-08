@@ -48,6 +48,8 @@ import type {
   ValidationCollector,
   ValidationFailure,
   ViewsCollector,
+  WorkflowCollector,
+  WorkflowTransition,
 } from './collectors.ts';
 import type { Thresholds } from './diagnose.ts';
 import { alertCodes, DEFAULT_THRESHOLDS, diagnose } from './diagnose.ts';
@@ -240,6 +242,10 @@ export interface GraphqlResolverInput {
   readonly startTime: number;
   readonly durationMs: number;
   readonly error?: string;
+}
+
+export interface WorkflowInput extends Omit<WorkflowTransition, 'start'> {
+  readonly startTime: number;
 }
 
 export interface TranslationInput {
@@ -636,6 +642,7 @@ export class ActiveProfile {
   readonly #llmCalls: LlmCall[] = [];
   readonly #realtime: RealtimeRecord[] = [];
   readonly #serializations: SerializationRecord[] = [];
+  readonly #transitions: WorkflowTransition[] = [];
   readonly #translations = new Map<string, TranslationRecord>();
   readonly #graphqlResolvers: GraphqlResolver[] = [];
   readonly #validation: ValidationFailure[] = [];
@@ -768,6 +775,15 @@ export class ActiveProfile {
         ...(answer === undefined ? {} : { answer: answer.slice(0, limit) }),
         ...(answer !== undefined && answer.length > limit ? { truncated: true } : {}),
       });
+    });
+  }
+
+  /** A transition of a state machine. */
+  addTransition(input: WorkflowInput): void {
+    this.#record(() => {
+      if (!this.#hasRoom('workflow', this.#transitions.length, 500)) return;
+      const { startTime, ...rest } = input;
+      this.#transitions.push({ ...rest, start: this.offset(startTime) });
     });
   }
 
@@ -1304,6 +1320,13 @@ export class ActiveProfile {
       const notifier: NotifierCollector = { notifications };
       collectors['notifier'] = notifier;
     }
+    if (this.#transitions.length > 0) {
+      const workflow: WorkflowCollector = withDropped(
+        { transitions: this.#transitions },
+        this.#dropped['workflow'],
+      );
+      collectors['workflow'] = workflow;
+    }
     const translations = [...this.#translations.values()];
     if (translations.length > 0) {
       const order = { missing: 0, fallback: 1, found: 2 };
@@ -1447,6 +1470,9 @@ export class ActiveProfile {
       messages: this.#messages.length + (this.#dropped['messages'] ?? 0),
       mails: this.#mails.length + (this.#dropped['mails'] ?? 0),
       ...(notifications.length === 0 ? {} : { notifications: notifications.length }),
+      ...(this.#transitions.length === 0
+        ? {}
+        : { transitions: this.#transitions.length + (this.#dropped['workflow'] ?? 0) }),
       ...(this.#translations.size === 0
         ? {}
         : {

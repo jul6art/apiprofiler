@@ -11,7 +11,7 @@ for JavaScript backends (Express, Fastify, NestJS, Hono), with a toolbar, a web 
   (`node --import @apiprofiler/node/register app.js`). It starts the profiler and enables the
   OpenTelemetry instrumentations before the application loads its libraries: `http` and `undici`;
   pg, mysql2, mongodb, oracledb, Knex, Prisma and Mongoose; ioredis, redis, memcached and
-  cache-manager; amqplib, kafkajs and BullMQ; Socket.IO; nodemailer; passport; i18next; GraphQL;
+  cache-manager; amqplib, kafkajs and BullMQ; Socket.IO; nodemailer; passport; i18next; XState; GraphQL;
   pino, winston and bunyan. Calls to language models are read through `fetch`.
 - Without the preload, an adapter still profiles requests, responses, logs and errors (reduced mode).
 - `dump(value)`, `measure(name, fn)` and `record(panel, entry)` add data to the current profile;

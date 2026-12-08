@@ -51,6 +51,7 @@ export const PANELS: readonly string[] = [
   'validation',
   'serializer',
   'translation',
+  'workflow',
   'views',
   'graphql',
   'llm',
@@ -543,6 +544,7 @@ const LIST_KEYS = [
   'routes',
   'resolvers',
   'serializations',
+  'transitions',
   'notifications',
   'events',
 ];
