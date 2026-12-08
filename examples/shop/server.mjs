@@ -1,0 +1,109 @@
+// A small shop on Express and Postgres (PGlite, in memory), with the problems a profiler is for:
+// an N+1, a slow outgoing call, an error with a cause, a blocked event loop. Run it with
+// `npm run demo` at the root of the repository.
+
+import { profiler } from '@apiprofiler/express';
+import { dump, measure } from '@apiprofiler/node';
+import { PGlite } from '@electric-sql/pglite';
+import { PGLiteSocketServer } from '@electric-sql/pglite-socket';
+import express from 'express';
+import pg from 'pg';
+
+const db = await PGlite.create();
+const socket = new PGLiteSocketServer({ db, port: 0, host: '127.0.0.1' });
+await socket.start();
+const pool = new pg.Client({
+  host: '127.0.0.1',
+  port: Number(socket.getServerConn().split(':').pop()),
+  user: 'postgres',
+  database: 'postgres',
+});
+await pool.connect();
+await pool.query('CREATE TABLE orders (id serial primary key, customer text, total numeric)');
+await pool.query(
+  'CREATE TABLE items (id serial primary key, order_id int, name text, price numeric)',
+);
+for (let order = 1; order <= 8; order++) {
+  await pool.query('INSERT INTO orders (customer, total) VALUES ($1, $2)', [
+    `customer ${order}`,
+    order * 10,
+  ]);
+  for (let item = 1; item <= 3; item++)
+    await pool.query('INSERT INTO items (order_id, name, price) VALUES ($1, $2, $3)', [
+      order,
+      `item ${item}`,
+      item * 3,
+    ]);
+}
+
+const app = express();
+app.use(profiler());
+app.use(express.json());
+
+app.get('/', (_request, response) => {
+  response.type('html').send(`<!doctype html><title>Shop</title><h1>Shop demo</h1><ul>
+<li><a href="/api/orders">/api/orders</a> (N+1)</li><li><a href="/api/orders/3">/api/orders/3</a></li>
+<li><a href="/api/weather">/api/weather</a> (outgoing call)</li><li><a href="/api/fail">/api/fail</a> (error)</li>
+<li><a href="/api/slow">/api/slow</a> (blocked event loop)</li><li><a href="/_profiler">/_profiler</a></li></ul>`);
+});
+
+app.get('/api/orders', async function listOrders(_request, response) {
+  const { rows: orders } = await pool.query('SELECT * FROM orders ORDER BY id');
+  for (const order of orders) {
+    order.items = (await pool.query('SELECT * FROM items WHERE order_id = $1', [order.id])).rows;
+  }
+  console.log(`listed ${orders.length} orders`);
+  response.json(orders);
+});
+
+app.get('/api/orders/:id', async function showOrder(request, response) {
+  const { rows } = await pool.query('SELECT * FROM orders WHERE id = $1', [request.params.id]);
+  const total = await measure('compute totals', async () => {
+    const { rows: items } = await pool.query('SELECT price FROM items WHERE order_id = $1', [
+      request.params.id,
+    ]);
+    return items.reduce((sum, item) => sum + Number(item.price), 0);
+  });
+  dump({ order: rows[0], total, customer: { name: 'Ada', password: 'hunter2' } }, 'order');
+  response.json({ ...rows[0], computedTotal: total });
+});
+
+app.post('/api/orders', async function createOrder(request, response) {
+  const { rows } = await pool.query(
+    'INSERT INTO orders (customer, total) VALUES ($1, $2) RETURNING *',
+    [request.body.customer, request.body.total],
+  );
+  response.status(201).json(rows[0]);
+});
+
+app.get('/api/weather', async function weather(_request, response) {
+  const upstream = await fetch(
+    `http://localhost:${port}/internal/forecast?city=Brussels&apikey=s3cr3t`,
+  );
+  response.json({ forecast: await upstream.json() });
+});
+
+app.get('/internal/forecast', function forecast(_request, response) {
+  console.warn('forecast service is in degraded mode');
+  response.json({ city: 'Brussels', sky: 'cloudy', temperature: 7 });
+});
+
+app.get('/api/fail', async function failingHandler() {
+  await pool.query('SELECT * FROM orders WHERE id = $1', [1]);
+  throw new TypeError("Cannot read properties of undefined (reading 'total')", {
+    cause: new Error('order 42 has no invoice'),
+  });
+});
+
+app.get('/api/slow', function slowHandler(_request, response) {
+  const end = Date.now() + 120;
+  while (Date.now() < end) {}
+  response.json({ done: true });
+});
+
+const port = Number(process.env.PORT ?? 3000);
+app.listen(port, () => {
+  process.stderr.write(
+    `Shop demo on http://localhost:${port}, profiler on http://localhost:${port}/_profiler\n`,
+  );
+});
