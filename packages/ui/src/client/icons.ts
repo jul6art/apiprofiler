@@ -1,0 +1,73 @@
+const SVG = 'http://www.w3.org/2000/svg';
+
+/** Stroke icons, 24×24, drawn with the current text colour. */
+const PATHS: Readonly<Record<string, readonly string[]>> = {
+  request: ['M5 12h14', 'M13 6l6 6-6 6'],
+  performance: ['M4 6h10', 'M8 12h12', 'M6 18h8'],
+  exception: ['M12 3 2 21h20L12 3z', 'M12 10v5', 'M12 18h.01'],
+  logs: ['M4 6h16', 'M4 12h16', 'M4 18h10'],
+  db: [
+    'M5 6c0-1.7 3.1-3 7-3s7 1.3 7 3-3.1 3-7 3-7-1.3-7-3z',
+    'M5 6v12c0 1.7 3.1 3 7 3s7-1.3 7-3V6',
+    'M5 12c0 1.7 3.1 3 7 3s7-1.3 7-3',
+  ],
+  http: [
+    'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z',
+    'M3 12h18',
+    'M12 3c3 3 3 15 0 18',
+    'M12 3c-3 3-3 15 0 18',
+  ],
+  debug: ['m8 9-4 3 4 3', 'm16 9 4 3-4 3'],
+  config: [
+    'M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z',
+    'M12 2v3',
+    'M12 19v3',
+    'M2 12h3',
+    'M19 12h3',
+    'M5 5l2 2',
+    'M17 17l2 2',
+    'M5 19l2-2',
+    'M17 7l2-2',
+  ],
+  custom: ['M4 4h7v7H4z', 'M13 4h7v7h-7z', 'M4 13h7v7H4z', 'M13 13h7v7h-7z'],
+  copy: [
+    'M9 9h11a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H10a1 1 0 0 1-1-1V9z',
+    'M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1',
+  ],
+  check: ['M20 6 9 17l-5-5'],
+  clock: ['M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z', 'M12 7v5l3 2'],
+  memory: [
+    'M6 6h12v12H6z',
+    'M9 2v4',
+    'M15 2v4',
+    'M9 18v4',
+    'M15 18v4',
+    'M2 9h4',
+    'M2 15h4',
+    'M18 9h4',
+    'M18 15h4',
+  ],
+  search: ['M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14z', 'm20 20-3.5-3.5'],
+  up: ['M12 19V5', 'm5 12 7-7 7 7'],
+  keyboard: ['M3 6h18v12H3z', 'M7 10h.01', 'M11 10h.01', 'M15 10h.01', 'M8 14h8'],
+};
+
+export function icon(name: keyof typeof PATHS | string, size = 16): SVGSVGElement {
+  const svg = document.createElementNS(SVG, 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('width', String(size));
+  svg.setAttribute('height', String(size));
+  svg.setAttribute('fill', 'none');
+  svg.setAttribute('stroke', 'currentColor');
+  svg.setAttribute('stroke-width', '2');
+  svg.setAttribute('stroke-linecap', 'round');
+  svg.setAttribute('stroke-linejoin', 'round');
+  svg.setAttribute('aria-hidden', 'true');
+  svg.classList.add('icon');
+  for (const d of PATHS[name] ?? PATHS['custom'] ?? []) {
+    const path = document.createElementNS(SVG, 'path');
+    path.setAttribute('d', d);
+    svg.appendChild(path);
+  }
+  return svg;
+}
