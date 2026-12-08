@@ -111,6 +111,25 @@ export async function seededStorage(): Promise<{
   });
   now = 70;
   weather.setResponse({ status: 200, headers: {} });
+  for (const [operation, key] of [
+    ['get', 'forecast:brussels'],
+    ['set', 'forecast:brussels'],
+  ] as const) {
+    weather.addCacheCall({
+      system: 'redis',
+      operation,
+      statement: `${operation} ${key}`,
+      startTime: 2,
+      durationMs: 0.2,
+    });
+  }
+  weather.addMail({
+    to: ['ada@example.test'],
+    subject: 'Rain tomorrow',
+    text: 'Take an umbrella.',
+    startTime: 3,
+    durationMs: 1,
+  });
   weather.end();
 
   await recorder.flush();

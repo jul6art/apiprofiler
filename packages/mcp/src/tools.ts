@@ -3,6 +3,7 @@ import type {
   AlertCode,
   ConfigCollector,
   Profile,
+  ProfileCounts,
   ProfileHeader,
   ProfileQuery,
   ProfileStorage,
@@ -39,6 +40,13 @@ export const PANELS: readonly string[] = [
   'httpClient',
   'dump',
   'config',
+  'routing',
+  'security',
+  'cache',
+  'messages',
+  'mails',
+  'validation',
+  'views',
 ];
 
 export interface ListInput {
@@ -101,7 +109,7 @@ export async function getProfile(
   const { summary } = found;
   const message = [
     `Profile ${found.token}: ${found.type}${summary.status === undefined ? '' : ` answered ${summary.status}`} in ${ms(found.durationMs)}.`,
-    `${summary.counts.queries} queries (${ms(summary.counts.queryTimeMs)}), ${summary.counts.httpCalls} outgoing calls, ${summary.counts.exceptions} exceptions, ${summary.counts.logErrors} error logs.`,
+    `${summary.counts.queries} queries (${ms(summary.counts.queryTimeMs)}), ${summary.counts.httpCalls} outgoing calls, ${summary.counts.exceptions} exceptions, ${summary.counts.logErrors} error logs${otherCounts(summary.counts)}.`,
     found.alerts.length === 0
       ? 'No alert.'
       : `Alerts: ${summary.alerts.join(', ')}. Call diagnose for the evidence.`,
@@ -509,6 +517,20 @@ function alertData(alert: Alert): Record<string, unknown> {
   });
 }
 
+function plural(count: number, one: string): string {
+  return `${count} ${one}${count === 1 ? '' : 's'}`;
+}
+
+/** The counters of the optional panels, when they count something; older profiles have none. */
+function otherCounts(counts: ProfileCounts): string {
+  const parts = [
+    counts.cacheCalls > 0 ? plural(counts.cacheCalls, 'cache call') : '',
+    counts.messages > 0 ? `${plural(counts.messages, 'message')} sent` : '',
+    counts.mails > 0 ? plural(counts.mails, 'e-mail') : '',
+  ].filter((part) => part !== '');
+  return parts.length === 0 ? '' : `, ${parts.join(', ')}`;
+}
+
 function panelIndex(profile: Profile): Record<string, number> {
   const index: Record<string, number> = {};
   for (const [name, value] of Object.entries(profile.collectors))
@@ -537,7 +559,18 @@ function panelData(profile: Profile, panel: string, includeBodies: boolean): unk
   };
 }
 
-const LIST_KEYS = ['queries', 'entries', 'calls', 'errors', 'dumps'];
+const LIST_KEYS = [
+  'queries',
+  'entries',
+  'calls',
+  'errors',
+  'dumps',
+  'messages',
+  'mails',
+  'failures',
+  'renders',
+  'routes',
+];
 
 function listOf(value: unknown): { key: string; items: unknown[] } | undefined {
   if (value === null || typeof value !== 'object') return undefined;

@@ -57,9 +57,16 @@ describe('get_profile', () => {
       status: 200,
       url: '/api/weather?city=Brussels',
     });
-    expect(answer.data['panels']).toMatchObject({ request: 1, httpClient: 1, db: 0 });
+    expect(answer.data['panels']).toMatchObject({
+      request: 1,
+      httpClient: 1,
+      db: 0,
+      cache: 2,
+      mails: 1,
+    });
     expect(answer.data['request']).toBeUndefined();
     expect(answer.message).toContain(`Profile ${tokens.weather}: request answered 200 in 45 ms.`);
+    expect(answer.message).toContain('error logs, 2 cache calls, 1 e-mail.');
   });
 
   it('includes panels on demand, and bodies only when asked', async () => {
@@ -130,6 +137,15 @@ describe('get_panel', () => {
     expect(await getPanel(storage, { token: tokens.orders, panel: 'nope' })).toMatchObject({
       isError: true,
     });
+  });
+
+  it('pages through the cache calls and the e-mails', async () => {
+    const { storage, tokens } = await seededStorage();
+    const cache = await getPanel(storage, { token: tokens.weather, panel: 'cache', limit: 1 });
+    expect(cache.data).toMatchObject({ panel: 'cache', total: 2, nextOffset: 1 });
+    expect(cache.data['calls']).toMatchObject([{ statement: 'get forecast:brussels' }]);
+    const mails = await getPanel(storage, { token: tokens.weather, panel: 'mails' });
+    expect(mails.data['mails']).toMatchObject([{ subject: 'Rain tomorrow' }]);
   });
 });
 
