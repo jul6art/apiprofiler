@@ -67,9 +67,8 @@ describe('apiprofiler run', () => {
       });
       expect(header?.summary.name).toContain('-e');
       const profile = await storage.read(header?.token ?? '');
-      const messages = (
-        profile?.collectors['logs'] as { entries: { message: string }[] }
-      ).entries.map((entry) => entry.message);
+      const logs = profile?.collectors['logs'] as { entries: { message: string }[] } | undefined;
+      const messages = logs?.entries.map((entry) => entry.message);
       expect(messages).toEqual(['migrating 3 tables', 'table users is large']);
     } finally {
       await rm(directory, { recursive: true, force: true });
