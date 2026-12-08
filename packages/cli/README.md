@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="https://raw.githubusercontent.com/jul6art/apiprofiler/master/.github/assets/logo.svg" width="96" height="96" alt="apiprofiler logo">
+</p>
+
 # @apiprofiler/cli
 
 Command line of [apiprofiler](https://github.com/jul6art/apiprofiler), a per-request profiler for JavaScript
