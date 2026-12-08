@@ -65,6 +65,9 @@ and an in-memory Postgres, with an N+1, an outgoing call, an error and a blocked
   reads the same profiles — even when the application has stopped or just crashed. An agent changes
   the code, calls the API, reads the `X-Debug-Token` header, then asks for the profile
   (`get_profile`) and a deterministic diagnosis (`diagnose`).
+- **Already on OpenTelemetry?** When the project depends on an OpenTelemetry SDK (or Sentry, built
+  on one), the profiler joins the application's tracer provider instead of registering its own: the
+  application's exporters keep every span. `APIPROFILER_OTEL=own|attach|off` overrides the choice.
 - **Local only:** a development tool. Profiles stay in `.apiprofiler/` on your machine, secrets are
   masked before anything is written, and nothing is sent anywhere.
 
