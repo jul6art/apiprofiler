@@ -431,9 +431,53 @@ export interface LlmCollector {
   readonly dropped?: number;
 }
 
+/** A column of a table of a custom panel: a field of the entries, and how to show it. */
+export interface PanelColumn {
+  readonly key: string;
+  readonly label?: string;
+  readonly format?: 'text' | 'number' | 'duration' | 'bytes' | 'code' | 'json';
+}
+
+/**
+ * A section of a custom panel, described by data: the UI draws it, nothing is compiled. A table
+ * has a row per entry; key-value shows the fields of the last entry; code, a block per entry of
+ * one field; json, the entries as a tree; timeline, a bar per entry from its start and duration.
+ */
+export type PanelSection =
+  | { readonly type: 'table'; readonly title?: string; readonly columns: readonly PanelColumn[] }
+  | { readonly type: 'keyValue'; readonly title?: string; readonly keys?: readonly string[] }
+  | {
+      readonly type: 'code';
+      readonly title?: string;
+      readonly key: string;
+      readonly language?: string;
+    }
+  | { readonly type: 'json'; readonly title?: string }
+  | {
+      readonly type: 'timeline';
+      readonly title?: string;
+      /** The field that names a bar. */
+      readonly label: string;
+      /** The fields of its start and duration, in milliseconds: `start` and `durationMs`. */
+      readonly start?: string;
+      readonly duration?: string;
+    };
+
+/** What a custom collector says of its entries, for the toolbar, the list and the MCP server. */
+export interface CustomSummary {
+  readonly count?: number;
+  readonly label?: string;
+}
+
+/** A panel of the application's own: `record()`, or a collector of `defineCollector()`. */
 export interface CustomCollector {
   readonly entries: readonly unknown[];
   readonly dropped?: number;
+  readonly title?: string;
+  /** One of the UI's icons; another name shows the custom one. */
+  readonly icon?: string;
+  readonly panel?: readonly PanelSection[];
+  readonly summary?: CustomSummary;
 }
 
 /** The keys of the built-in collectors. */

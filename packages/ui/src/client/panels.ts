@@ -3,6 +3,7 @@ import type {
   CapturedBody,
   CodeLocation,
   ConfigCollector,
+  CustomCollector,
   DbCollector,
   DumpCollector,
   EventsCollector,
@@ -18,6 +19,8 @@ import type {
   MailRecord,
   MailsCollector,
   MessagesCollector,
+  PanelColumn,
+  PanelSection,
   PerformanceCollector,
   Profile,
   QueryRecord,
@@ -29,6 +32,7 @@ import type {
   ViewsCollector,
 } from '@apiprofiler/core';
 import { BASE, CAN_EXPLAIN, explainQuery } from './api.ts';
+import type { Language } from './code.ts';
 import { codeBlock } from './code.ts';
 import { chip, copyButton } from './copy.ts';
 import type { Child } from './dom.ts';
@@ -371,21 +375,136 @@ export function panelsOf(profile: Profile): Panel[] {
 
   for (const [name, value] of Object.entries(collectors)) {
     if (BUILT_IN.has(name)) continue;
-    const items = (value as { entries?: unknown[] }).entries ?? [];
+    const custom = value as CustomCollector;
+    const items = custom.entries ?? [];
+    const badge = custom.summary?.count ?? items.length;
+    const raised = profile.alerts.some((alert) => alert.code.startsWith(`${name}/`));
     panels.push({
       id: `custom-${name}`,
-      title: name,
-      icon: 'custom',
-      ...(items.length === 0 ? {} : { badge: String(items.length) }),
+      title: custom.title ?? name,
+      icon: custom.icon ?? 'custom',
+      ...(items.length === 0 ? {} : { badge: String(badge) }),
+      ...(raised ? { badgeClass: 'count-warn' } : {}),
       empty: items.length === 0,
       render: () =>
-        codeBlock({
-          title: 'JSON',
-          variants: [{ label: 'JSON', code: JSON.stringify(value, null, 2), language: 'json' }],
-        }),
+        custom.panel === undefined || custom.panel.length === 0
+          ? codeBlock({
+              title: 'JSON',
+              variants: [{ label: 'JSON', code: JSON.stringify(value, null, 2), language: 'json' }],
+            })
+          : [
+              dropped(custom.dropped, 'entry', 'entries'),
+              custom.panel.map((part) => customSection(part, items)),
+            ],
     });
   }
   return panels;
+}
+
+const LANGUAGES = new Set<string>(['sql', 'json', 'shell', 'js', 'text']);
+
+/** A section of a custom panel, drawn from its description and the collector's entries. */
+function customSection(part: PanelSection, entries: readonly unknown[]): Child {
+  const records = entries.map((entry) =>
+    typeof entry === 'object' && entry !== null && !Array.isArray(entry)
+      ? (entry as Record<string, unknown>)
+      : { value: entry },
+  );
+  const titled = (content: Child): Child =>
+    part.title === undefined ? content : section(part.title, content);
+  switch (part.type) {
+    case 'table':
+      return titled(
+        dataTable(
+          part.columns.map((column) => column.label ?? column.key),
+          records.map((record) =>
+            h(
+              'tr',
+              {},
+              part.columns.map((column) =>
+                h(
+                  'td',
+                  column.format === 'number' ||
+                    column.format === 'duration' ||
+                    column.format === 'bytes'
+                    ? { class: 'num' }
+                    : {},
+                  cell(record[column.key], column.format),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    case 'keyValue': {
+      const last = records.at(-1) ?? {};
+      return titled(
+        keyValues((part.keys ?? Object.keys(last)).map((key) => [key, cell(last[key], 'text')])),
+      );
+    }
+    case 'code':
+      return records.map((record) =>
+        codeBlock({
+          title: part.title ?? part.key,
+          variants: [
+            {
+              label: part.language ?? 'Text',
+              code:
+                typeof record[part.key] === 'string'
+                  ? (record[part.key] as string)
+                  : JSON.stringify(record[part.key], null, 2),
+              language: LANGUAGES.has(part.language ?? '') ? (part.language as Language) : 'text',
+            },
+          ],
+        }),
+      );
+    case 'json':
+      return codeBlock({
+        title: part.title ?? 'JSON',
+        variants: [{ label: 'JSON', code: JSON.stringify(entries, null, 2), language: 'json' }],
+      });
+    case 'timeline': {
+      const startKey = part.start ?? 'start';
+      const durationKey = part.duration ?? 'durationMs';
+      const bars = records.map((record) => ({
+        label: cell(record[part.label], 'text'),
+        start: Number(record[startKey]) || 0,
+        duration: Number(record[durationKey]) || 0,
+      }));
+      const end = Math.max(1, ...bars.map((bar) => bar.start + bar.duration));
+      return titled(
+        h(
+          'div',
+          { class: 'custom-timeline' },
+          bars.map((bar) => {
+            const fill = h('span', { class: 'custom-bar' });
+            fill.style.setProperty('--left', `${(bar.start / end) * 100}%`);
+            fill.style.setProperty('--width', `${Math.max(0.5, (bar.duration / end) * 100)}%`);
+            return h(
+              'div',
+              { class: 'custom-row' },
+              h('span', { class: 'custom-label' }, bar.label),
+              h('span', { class: 'custom-track' }, fill),
+              h('span', { class: 'num muted' }, duration(bar.duration)),
+            );
+          }),
+        ),
+      );
+    }
+    default:
+      return null;
+  }
+}
+
+function cell(value: unknown, format: PanelColumn['format']): Child {
+  if (value === undefined || value === null) return '–';
+  if (format === 'duration' && typeof value === 'number') return duration(value);
+  if (format === 'bytes' && typeof value === 'number') return bytes(value);
+  if (format === 'number' && typeof value === 'number') return value.toLocaleString('en');
+  if (format === 'code')
+    return h('code', {}, typeof value === 'string' ? value : JSON.stringify(value));
+  if (format === 'json' || typeof value === 'object') return h('code', {}, JSON.stringify(value));
+  return String(value);
 }
 
 function requestPanel(request: RequestCollector): Child {

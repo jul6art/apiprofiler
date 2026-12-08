@@ -113,7 +113,7 @@ export async function getProfile(
   const { summary } = found;
   const message = [
     `Profile ${found.token}: ${found.type}${summary.status === undefined ? '' : ` answered ${summary.status}`} in ${ms(found.durationMs)}.`,
-    `${summary.counts.queries} queries (${ms(summary.counts.queryTimeMs)}), ${summary.counts.httpCalls} outgoing calls, ${summary.counts.exceptions} exceptions, ${summary.counts.logErrors} error logs${otherCounts(summary.counts)}.`,
+    `${summary.counts.queries} queries (${ms(summary.counts.queryTimeMs)}), ${summary.counts.httpCalls} outgoing calls, ${summary.counts.exceptions} exceptions, ${summary.counts.logErrors} error logs${otherCounts(summary.counts)}${customCounts(summary.custom)}.`,
     found.alerts.length === 0
       ? 'No alert.'
       : `Alerts: ${summary.alerts.join(', ')}. Call diagnose for the evidence.`,
@@ -458,6 +458,14 @@ function plural(count: number, one: string): string {
 }
 
 /** The counters of the optional panels, when they count something; older profiles have none. */
+/** What the application's collectors say: numbers only in the message, their labels are data. */
+function customCounts(custom: Readonly<Record<string, { count?: number }>> | undefined): string {
+  const parts = Object.entries(custom ?? {})
+    .filter(([, summary]) => summary.count !== undefined)
+    .map(([name, summary]) => `${name} ${summary.count}`);
+  return parts.length === 0 ? '' : `; custom panels: ${parts.join(', ')}`;
+}
+
 function otherCounts(counts: ProfileCounts): string {
   const parts = [
     counts.cacheCalls > 0 ? plural(counts.cacheCalls, 'cache call') : '',

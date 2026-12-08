@@ -6,6 +6,7 @@ import type {
   CapturedBody,
   ConfigCollector,
   CustomCollector,
+  CustomSummary,
   DbCollector,
   DumpCollector,
   DumpRecord,
@@ -28,6 +29,7 @@ import type {
   MailsCollector,
   MessageRecord,
   MessagesCollector,
+  PanelSection,
   PerformanceCollector,
   QueryRecord,
   RenderRecord,
@@ -43,9 +45,11 @@ import type { Thresholds } from './diagnose.ts';
 import { alertCodes, DEFAULT_THRESHOLDS, diagnose } from './diagnose.ts';
 import type {
   Alert,
+  AlertSeverity,
   AppInfo,
   AttributeValue,
   CodeLocation,
+  CustomAlertCode,
   Profile,
   ProfileCounts,
   ProfileType,
@@ -124,6 +128,13 @@ export interface RecorderOptions {
   /** How long a finished profile waits for its open spans, in milliseconds. */
   readonly settleTimeoutMs?: number;
   readonly generateToken?: TokenGenerator;
+  /** The collectors of the application's own: their panel, summary and alerts. */
+  readonly customCollectors?: readonly CustomCollectorSpec[];
+  /** Called when a profile opens, and when it ends, while it still takes data. */
+  readonly hooks?: {
+    readonly opened?: (profile: ActiveProfile) => void;
+    readonly ending?: (profile: ActiveProfile) => void;
+  };
   /** Panels not to collect nor write: `graphql`, `cache`… The request and the timeline stay. */
   readonly disabledCollectors?: readonly string[];
   /** Monotonic clock in milliseconds. Defaults to `performance.now`. */
@@ -218,6 +229,27 @@ export interface GraphqlResolverInput {
   readonly startTime: number;
   readonly durationMs: number;
   readonly error?: string;
+}
+
+/** An alert a custom collector raises; its code is prefixed with the collector's name. */
+export interface CustomAlertInput {
+  readonly code: string;
+  readonly message: string;
+  readonly severity?: AlertSeverity;
+  readonly evidence?: Readonly<Record<string, unknown>>;
+}
+
+/**
+ * A collector of the application's own, as the recorder needs it: its entries come from
+ * `record()`; it describes its panel, summarizes and diagnoses them when the profile is built.
+ */
+export interface CustomCollectorSpec {
+  readonly name: string;
+  readonly title?: string;
+  readonly icon?: string;
+  readonly panel?: readonly PanelSection[];
+  readonly summarize?: (entries: readonly unknown[]) => CustomSummary | undefined;
+  readonly diagnose?: (entries: readonly unknown[]) => readonly CustomAlertInput[] | undefined;
 }
 
 /** A call to a language model; `request` is the parsed body, masked here. */
@@ -329,6 +361,8 @@ export class Recorder {
   readonly thresholds: Thresholds;
   /** Panels turned off. */
   readonly disabled: ReadonlySet<string>;
+  /** The collectors of the application's own, by name. */
+  readonly custom: ReadonlyMap<string, CustomCollectorSpec>;
   readonly #options: RecorderOptions;
   readonly #now: () => number;
   readonly #timeOrigin: number;
@@ -351,6 +385,11 @@ export class Recorder {
       (options.disabledCollectors ?? []).filter(
         (name) => name !== 'request' && name !== 'performance',
       ),
+    );
+    this.custom = new Map(
+      (options.customCollectors ?? [])
+        .filter((spec) => !this.disabled.has(spec.name))
+        .map((spec) => [spec.name, spec]),
     );
     this.#now = options.now ?? (() => performance.now());
     this.#timeOrigin = options.timeOrigin ?? performance.timeOrigin;
@@ -389,7 +428,15 @@ export class Recorder {
       options.start ?? this.#now(),
     );
     this.#active.add(profile);
+    const opened = this.#options.hooks?.opened;
+    if (opened !== undefined) this.#guard(() => opened(profile));
     return profile;
+  }
+
+  /** Runs the hook of a profile that ends, while it still takes data. */
+  ending(profile: ActiveProfile): void {
+    const ending = this.#options.hooks?.ending;
+    if (ending !== undefined) this.#guard(() => ending(profile));
   }
 
   /** Waits until every finished profile is written. */
@@ -500,6 +547,11 @@ export class Recorder {
       this.reportError(error);
       return undefined;
     }
+  }
+
+  /** Runs code of the application's (a custom collector's): its errors are reported, not thrown. */
+  guarded<T>(callback: () => T): T | undefined {
+    return this.#guard(callback);
   }
 }
 
@@ -1027,6 +1079,8 @@ export class ActiveProfile {
   finalizeNow(): void {
     if (this.#state === 'closed') return;
     this.#endTime ??= this.#recorder.now();
+    // The custom collectors' last word: what they record now still goes in.
+    this.#recorder.ending(this);
     this.#state = 'closed';
     if (this.#settleTimer !== undefined) clearTimeout(this.#settleTimer);
     this.#recorder.forget(this);
@@ -1146,8 +1200,35 @@ export class ActiveProfile {
       };
       collectors['routing'] = routing;
     }
+    const customAlerts: Alert[] = [];
+    const customSummaries: Record<string, CustomSummary> = {};
     for (const [name, entries] of this.#custom) {
-      const custom: CustomCollector = withDropped({ entries }, this.#dropped[name]);
+      const spec = this.#recorder.custom.get(name);
+      const summary =
+        spec?.summarize === undefined
+          ? undefined
+          : this.#recorder.guarded(() => spec.summarize?.(entries));
+      if (summary !== undefined) customSummaries[name] = summary;
+      for (const alert of spec?.diagnose === undefined
+        ? []
+        : (this.#recorder.guarded(() => spec.diagnose?.(entries)) ?? [])) {
+        customAlerts.push({
+          code: `${name}/${alert.code}` as CustomAlertCode,
+          severity: alert.severity ?? 'warning',
+          message: alert.message,
+          evidence: alert.evidence ?? {},
+        });
+      }
+      const custom: CustomCollector = withDropped(
+        {
+          entries,
+          ...(spec?.title === undefined ? {} : { title: spec.title }),
+          ...(spec?.icon === undefined ? {} : { icon: spec.icon }),
+          ...(spec?.panel === undefined ? {} : { panel: spec.panel }),
+          ...(summary === undefined ? {} : { summary }),
+        },
+        this.#dropped[name],
+      );
       collectors[name] = custom;
     }
 
@@ -1171,6 +1252,7 @@ export class ActiveProfile {
       },
       this.#recorder.thresholds,
     );
+    alerts.push(...customAlerts);
 
     const counts: ProfileCounts = {
       queries: this.#queries.length + (this.#dropped['db'] ?? 0),
@@ -1221,6 +1303,7 @@ export class ActiveProfile {
         ...(this.redirectedFrom === undefined ? {} : { redirectedFrom: this.redirectedFrom }),
         counts,
         alerts: alertCodes(alerts),
+        ...(Object.keys(customSummaries).length === 0 ? {} : { custom: customSummaries }),
         ...(incomplete ? { incomplete: true } : {}),
       },
       app,

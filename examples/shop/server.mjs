@@ -7,7 +7,7 @@ import { EventEmitter } from 'node:events';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { profiler } from '@apiprofiler/express';
-import { dump, measure, watchEvents } from '@apiprofiler/node';
+import { defineCollector, dump, measure, watchEvents } from '@apiprofiler/node';
 import { PGlite } from '@electric-sql/pglite';
 import { PGLiteSocketServer } from '@electric-sql/pglite-socket';
 import express from 'express';
@@ -59,9 +59,43 @@ orders.on('order.confirmed', (order) => console.log(`order ${order.id} confirmed
 // Nothing leaves the machine: the JSON transport builds the message and sends it nowhere.
 const mailer = nodemailer.createTransport({ jsonTransport: true });
 
+// A panel of the application's own: the feature flags a request reads, with an alert for a flag
+// defined nowhere.
+const FLAGS = { 'new-checkout': true, 'free-shipping': false };
+let readFlag = (name) => FLAGS[name] ?? false;
+const flags = defineCollector({
+  title: 'Feature flags',
+  icon: 'events',
+  setup(api) {
+    readFlag = (name) => {
+      const on = FLAGS[name] ?? false;
+      api.record({ flag: name, on, defined: name in FLAGS });
+      return on;
+    };
+  },
+  panel: [
+    {
+      type: 'table',
+      columns: [
+        { key: 'flag', label: 'Flag', format: 'code' },
+        { key: 'on', label: 'On' },
+        { key: 'defined', label: 'Defined' },
+      ],
+    },
+  ],
+  summarize: (entries) => ({ count: entries.length, label: 'flags' }),
+  diagnose: (entries) =>
+    entries
+      .filter((entry) => !entry.defined)
+      .map((entry) => ({
+        code: 'undefined-flag',
+        message: `The flag ${entry.flag} is read but defined nowhere: it is always off.`,
+      })),
+});
+
 const app = express();
 // The MCP action tools, off by default: replay_request and explain_query.
-app.use(profiler({ mcp: { actions: true } }));
+app.use(profiler({ mcp: { actions: true }, collectors: { flags } }));
 app.use(express.json());
 
 // A template engine of a few lines: `{{name}}` writes a value of the data, escaped.
@@ -91,7 +125,7 @@ app.get('/', function home(_request, response) {
 <h1>Shop demo</h1>
 <ul>
 <li><a href="/api/orders">/api/orders</a>: an N+1</li>
-<li><a href="/api/orders/3">/api/orders/3</a>: a dump and a measured section</li>
+<li><a href="/api/orders/3">/api/orders/3</a>: a dump, a measured section, and feature flags in a panel of the application's own</li>
 <li><a href="/api/weather">/api/weather</a>: an outgoing call, profiled on both sides</li>
 <li><a href="/api/fail">/api/fail</a>: an error with a cause</li>
 <li><a href="/api/slow">/api/slow</a>: a blocked event loop</li>
@@ -132,7 +166,14 @@ app.get('/api/orders/:id', async function showOrder(request, response) {
     return items.reduce((sum, item) => sum + Number(item.price), 0);
   });
   dump({ order: rows[0], total, customer: { name: 'Ada', password: 'hunter2' } }, 'order');
-  response.json({ ...rows[0], computedTotal: total });
+  // gift-wrap is defined nowhere: the flags panel says so.
+  const extras = { freeShipping: readFlag('free-shipping'), giftWrap: readFlag('gift-wrap') };
+  response.json({
+    ...rows[0],
+    computedTotal: total,
+    newCheckout: readFlag('new-checkout'),
+    extras,
+  });
 });
 
 // GraphQL: each order's items come from a resolver of their own, one query per order.

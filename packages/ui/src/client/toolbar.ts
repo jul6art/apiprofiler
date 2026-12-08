@@ -248,6 +248,17 @@ function blocks(header: ProfileHeader): Child {
           ` LLM, ${(counts.llmTokens ?? 0).toLocaleString('en')} tokens`,
         )
       : null,
+    Object.entries(summary.custom ?? {}).map(([name, custom]) =>
+      custom.count === undefined && custom.label === undefined
+        ? null
+        : link(
+            `custom-${name}`,
+            '',
+            icon('custom', 14),
+            custom.count === undefined ? null : h('b', {}, String(custom.count)),
+            ` ${custom.label ?? name}`,
+          ),
+    ),
     summary.user === undefined
       ? null
       : link('security', '', icon('user', 14), h('b', {}, summary.user)),

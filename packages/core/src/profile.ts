@@ -6,6 +6,8 @@
  * a profile is opened.
  */
 
+import type { CustomSummary } from './collectors.ts';
+
 /** Version of the profile schema written by this package. */
 export const SCHEMA_VERSION = 1;
 
@@ -57,8 +59,11 @@ export interface CodeLocation {
 }
 
 /** A finding of the analysis run when a profile is closed. */
+/** The code of an alert a custom collector raises: its name, a slash, its own code. */
+export type CustomAlertCode = `${string}/${string}`;
+
 export interface Alert {
-  readonly code: AlertCode;
+  readonly code: AlertCode | CustomAlertCode;
   readonly severity: AlertSeverity;
   /** A sentence built from the data only: the same profile always gives the same message. */
   readonly message: string;
@@ -103,7 +108,9 @@ export interface ProfileSummary {
   /** The profile of the redirect that sent the client to this request. */
   readonly redirectedFrom?: string;
   readonly counts: ProfileCounts;
-  readonly alerts: readonly AlertCode[];
+  readonly alerts: readonly (AlertCode | CustomAlertCode)[];
+  /** What the custom collectors say of their entries, by name. */
+  readonly custom?: Readonly<Record<string, CustomSummary>>;
   /** Data was left out of this profile; its `incomplete` alert says what. */
   readonly incomplete?: boolean;
 }

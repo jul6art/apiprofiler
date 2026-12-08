@@ -4,7 +4,7 @@ import type {
   HttpClientCollector,
   LogsCollector,
 } from './collectors.ts';
-import type { AlertCode, Profile, ProfileCounts } from './profile.ts';
+import type { AlertCode, CustomAlertCode, Profile, ProfileCounts } from './profile.ts';
 
 /** What changed between two profiles: the proof that a change of code did what it should. */
 export interface ProfileComparison {
@@ -23,8 +23,8 @@ export interface ProfileComparison {
   /** Warnings and errors logged in the head only. */
   readonly newLogs: readonly string[];
   readonly newExceptions: readonly string[];
-  readonly alertsAdded: readonly AlertCode[];
-  readonly alertsRemoved: readonly AlertCode[];
+  readonly alertsAdded: readonly (AlertCode | CustomAlertCode)[];
+  readonly alertsRemoved: readonly (AlertCode | CustomAlertCode)[];
 }
 
 /** Compares two profiles, the head against the base. */

@@ -11,6 +11,7 @@ import type {
 } from '@apiprofiler/core';
 import { FileStorage, findProjectRoot, Recorder } from '@apiprofiler/core';
 import type { McpActions } from '@apiprofiler/mcp';
+import { CustomCollectors, invalidCollectorName } from './collector.ts';
 import { collectConfig } from './config.ts';
 import { readConfigFile } from './config-file.ts';
 import { watchConsole } from './console.ts';
@@ -66,10 +67,14 @@ export class Runtime {
   /** The application's route table, when its adapter can read it. */
   routes: (() => readonly RouteEntry[]) | undefined;
   spans: SpanHooks | undefined;
+  /** The collectors of the application's own. */
+  custom: CustomCollectors = new CustomCollectors(new Map());
   /** The options given to `start`, kept to merge later calls. */
   userOptions: ProfilerOptions = {};
   readonly #app: AppInfo;
   readonly #disposers: (() => void)[] = [];
+  /** Stops the custom collectors' setup; set once the runtime watches. */
+  #stopCustom: (() => void) | undefined;
   #config: ConfigCollector | undefined;
   #mcpActions: McpActions | undefined;
   readonly #reported = new Map<string, number>();
@@ -105,6 +110,8 @@ export class Runtime {
   /** Starts the collection: diagnostics channels, console, process events, event loop. */
   watch(): void {
     const off = new Set(this.options.disabledCollectors);
+    this.#setupCustom();
+    this.#disposers.push(() => this.#stopCustom?.());
     this.#disposers.push(
       watchHttpServer(this),
       ...(off.has('logs') ? [] : [watchConsole(this)]),
@@ -125,6 +132,8 @@ export class Runtime {
     this.userOptions = options;
     this.options = resolveOptions(options);
     this.recorder = this.#createRecorder();
+    // The new options may bring other collectors: they start over.
+    if (this.#stopCustom !== undefined) this.#setupCustom();
   }
 
   /** The profile that data recorded now belongs to. */
@@ -206,7 +215,15 @@ export class Runtime {
 
   #createRecorder(): Recorder {
     const storage = this.options.storage;
+    this.custom = this.#customCollectors();
+    const custom = this.custom;
+    const report = (error: unknown): void => this.reportError(error);
     return new Recorder({
+      customCollectors: custom.specs,
+      hooks: {
+        opened: (profile) => custom.profileStarted(profile, report),
+        ending: (profile) => custom.profileEnding(profile, report),
+      },
       storage:
         storage !== undefined && 'write' in storage
           ? storage
@@ -227,6 +244,26 @@ export class Runtime {
       beforeWrite: (profile) => addSnippets(profile),
       onError: (error) => this.reportError(error),
     });
+  }
+
+  #setupCustom(): void {
+    this.#stopCustom?.();
+    this.#stopCustom = this.custom.setup(
+      () => this.currentProfile(),
+      (error) => this.reportError(error),
+    );
+  }
+
+  /** The application's collectors, those whose name is taken or malformed left out with a word. */
+  #customCollectors(): CustomCollectors {
+    const valid = new Map(
+      [...this.options.customCollectors].filter(([name]) => {
+        const problem = invalidCollectorName(name);
+        if (problem !== undefined) process.stderr.write(`[apiprofiler] ${problem}\n`);
+        return problem === undefined;
+      }),
+    );
+    return new CustomCollectors(valid);
   }
 
   #configFor(): ConfigCollector | undefined {

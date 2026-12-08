@@ -9,7 +9,7 @@ import type {
   PerformanceCollector,
   QueryRecord,
 } from './collectors.ts';
-import type { Alert, AlertCode, CodeLocation } from './profile.ts';
+import type { Alert, AlertCode, CodeLocation, CustomAlertCode } from './profile.ts';
 import { ALERT_CODES } from './profile.ts';
 
 /** Thresholds of the automatic detections. */
@@ -150,12 +150,22 @@ export function diagnose(
     });
   }
 
-  return alerts.sort((a, b) => ALERT_CODES.indexOf(a.code) - ALERT_CODES.indexOf(b.code));
+  return alerts.sort((a, b) => rank(a.code) - rank(b.code));
 }
 
-/** The codes of a list of alerts, each once, in report order. */
-export function alertCodes(alerts: readonly Alert[]): AlertCode[] {
-  return ALERT_CODES.filter((code) => alerts.some((alert) => alert.code === code));
+/** Built-in codes in their order, then the custom ones. */
+function rank(code: Alert['code']): number {
+  const index = (ALERT_CODES as readonly string[]).indexOf(code);
+  return index === -1 ? ALERT_CODES.length : index;
+}
+
+/** The codes of a list of alerts, each once, in report order: built-in, then custom. */
+export function alertCodes(alerts: readonly Alert[]): (AlertCode | CustomAlertCode)[] {
+  const builtIn = ALERT_CODES.filter((code) => alerts.some((alert) => alert.code === code));
+  const custom = alerts
+    .map((alert) => alert.code)
+    .filter((code): code is CustomAlertCode => code.includes('/'));
+  return [...builtIn, ...new Set(custom)];
 }
 
 function detectNPlusOne(queries: readonly QueryRecord[], thresholds: Thresholds): Alert[] {

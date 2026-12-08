@@ -153,6 +153,28 @@ Next: the spec's v2 (translations, serializer, migrations, Socket.IO, LLM calls,
 
 Not covered yet: Bun and Deno. Oracle is instrumented, without an Oracle database in the test suite.
 
+**A panel of your own** fits in one file: where its entries come from, its panel described by
+data (tables, key-values, code, JSON, a timeline), its figure in the toolbar, its alerts. The UI
+draws it and the MCP server serves it, as any other panel:
+
+```ts
+import { defineCollector } from '@apiprofiler/node';
+
+const flags = defineCollector<{ flag: string; on: boolean }>({
+  title: 'Feature flags',
+  setup(api) {
+    // api.record(entry) now, or on each span, at the start or the end of each profile.
+    featureFlags.on('read', (flag, on) => api.record({ flag, on }));
+  },
+  panel: [{ type: 'table', columns: [{ key: 'flag', format: 'code' }, { key: 'on' }] }],
+  summarize: (entries) => ({ count: entries.length, label: 'flags' }),
+  diagnose: (entries) =>
+    entries.length > 20 ? [{ code: 'too-many', message: 'More than 20 flags read.' }] : [],
+});
+
+app.use(profiler({ collectors: { flags } }));
+```
+
 Options are optional: an `apiprofiler.config.ts` at the root of the project (or `.mjs`, `.json`…),
 or the adapter's call, sets the path, the ignored requests, body capture, redaction, the editor of
 the links, the allowed hosts and the rest; `collectors: { graphql: false }` turns a panel off, and

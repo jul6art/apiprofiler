@@ -1,5 +1,13 @@
 export { frameworkVersion, recordHandlerError, startAdapter } from './adapter.ts';
 export { currentToken, dump, lifecycleStep, measure, record } from './api.ts';
+export type {
+  Collector,
+  CollectorApi,
+  CollectorDefinition,
+  CollectorProfile,
+  CollectorSpan,
+} from './collector.ts';
+export { defineCollector } from './collector.ts';
 export { CONFIG_FILES, defineConfig, readConfigFile } from './config-file.ts';
 export type { WatchEventsOptions } from './events.ts';
 export { watchEvents } from './events.ts';

@@ -158,6 +158,21 @@ export class ProfileSpanProcessor implements SpanProcessor {
     }
     try {
       this.#record(profile, span, entry);
+      const custom = this.#runtime.custom;
+      if (custom.listensToSpans) {
+        custom.spanEnded(
+          profile,
+          {
+            name: span.name,
+            kind: kindOf(span),
+            scope: scopeName(span),
+            attributes: span.attributes,
+            durationMs: hrToMs(span.duration),
+            failed: span.status.code === SpanStatusCode.ERROR,
+          },
+          (error) => this.#runtime.reportError(error),
+        );
+      }
     } catch (error) {
       this.#runtime.reportError(error);
     } finally {
