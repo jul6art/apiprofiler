@@ -83,6 +83,8 @@ export interface ProfileSummary {
   readonly ip?: string;
   /** Name of a command, job or schedule. */
   readonly name?: string;
+  /** Exit code of a command. */
+  readonly exitCode?: number;
   readonly counts: ProfileCounts;
   readonly alerts: readonly AlertCode[];
   /** Data was left out of this profile; its `incomplete` alert says what. */

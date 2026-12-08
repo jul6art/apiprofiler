@@ -369,6 +369,8 @@ export class ActiveProfile {
   framework: { name: string; version: string } | undefined;
   /** The application's route table, when an adapter knows it. */
   routes: readonly RouteEntry[] | undefined;
+  /** Exit code of a command profile. */
+  exitCode: number | undefined;
 
   readonly #recorder: Recorder;
   #state: State = 'open';
@@ -770,6 +772,7 @@ export class ActiveProfile {
         ...(this.handler === undefined ? {} : { handler: this.handler }),
         ...(request?.ip === undefined ? {} : { ip: request.ip }),
         ...(this.name === undefined ? {} : { name: this.name }),
+        ...(this.exitCode === undefined ? {} : { exitCode: this.exitCode }),
         counts,
         alerts: alertCodes(alerts),
         ...(incomplete ? { incomplete: true } : {}),
