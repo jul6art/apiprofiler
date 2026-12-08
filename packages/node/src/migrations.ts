@@ -93,7 +93,54 @@ export function migrationFolders(root: string): readonly Folder[] {
       });
     }
   }
+  // TypeORM: `<timestamp>-<Name>.ts` files, recorded by their timestamp in the migrations table.
+  if (dependsOn(root, 'typeorm')) {
+    const directory = [
+      'src/migrations',
+      'migrations',
+      'src/database/migrations',
+      'db/migrations',
+    ].find(
+      (candidate) =>
+        isDirectory(join(root, candidate)) &&
+        readdirSync(join(root, candidate)).some((name) => TYPEORM_FILE.test(name)),
+    );
+    if (directory !== undefined) {
+      const files = readdirSync(join(root, directory))
+        .filter((name) => TYPEORM_FILE.test(name) && !name.endsWith('.d.ts'))
+        .sort();
+      const names = new Map(
+        files.map((name) => [name.split('-')[0] as string, name.replace(SCRIPT, '')]),
+      );
+      folders.push({
+        tool: 'typeorm',
+        directory,
+        names: [...names.values()],
+        applied: async (query) =>
+          new Set(
+            (await query('SELECT "timestamp" FROM migrations'))
+              .map((row) => names.get(String(row['timestamp'])))
+              .filter((name): name is string => name !== undefined),
+          ),
+      });
+    }
+  }
   return folders;
+}
+
+const TYPEORM_FILE = /^\d{10,}-[\w-]+\.(?:[cm]?js|[cm]?ts)$/;
+
+/** The project's package.json names the package among its dependencies. */
+function dependsOn(root: string, name: string): boolean {
+  try {
+    const manifest = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')) as Record<
+      string,
+      Record<string, unknown> | undefined
+    >;
+    return ['dependencies', 'devDependencies'].some((key) => manifest[key]?.[name] !== undefined);
+  } catch {
+    return false;
+  }
 }
 
 /**

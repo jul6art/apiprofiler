@@ -105,7 +105,7 @@ export interface HttpCallRecord {
 
 /** The migrations of one tool: those the database has, and those it is still missing. */
 export interface MigrationSource {
-  readonly tool: 'prisma' | 'knex' | 'drizzle';
+  readonly tool: 'prisma' | 'knex' | 'drizzle' | 'typeorm';
   /** The folder of the migrations, from the root of the project. */
   readonly directory: string;
   readonly applied: number;

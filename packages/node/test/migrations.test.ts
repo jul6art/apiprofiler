@@ -102,3 +102,32 @@ describe('the migrations panel', () => {
     expect(prisma).toMatchObject({ tool: 'prisma', pending: [], error: 'connection refused' });
   });
 });
+
+describe('the migrations of TypeORM', () => {
+  it('reads them by the timestamp of their file, when the project depends on TypeORM', async () => {
+    const project = await mkdtemp(join(tmpdir(), 'apiprofiler-typeorm-'));
+    try {
+      await writeFile(join(project, 'package.json'), '{"dependencies":{"typeorm":"0.3.0"}}');
+      await mkdir(join(project, 'src', 'migrations'), { recursive: true });
+      for (const name of ['1764547200000-CreateUsers.ts', '1765152000000-CreateOrders.ts'])
+        await writeFile(join(project, 'src', 'migrations', name), '');
+      await db.exec(`
+        CREATE TABLE migrations (id serial, "timestamp" bigint, name varchar);
+        INSERT INTO migrations ("timestamp", name) VALUES (1764547200000, 'CreateUsers1764547200000');
+      `);
+      const [typeorm] = await readMigrations(migrationFolders(project), query);
+      expect(typeorm).toMatchObject({
+        tool: 'typeorm',
+        directory: 'src/migrations',
+        applied: 1,
+        pending: ['1765152000000-CreateOrders'],
+        lastApplied: '1764547200000-CreateUsers',
+      });
+      // Without TypeORM among its dependencies, such files are not taken for its migrations.
+      await writeFile(join(project, 'package.json'), '{"dependencies":{}}');
+      expect(migrationFolders(project)).toEqual([]);
+    } finally {
+      await rm(project, { recursive: true, force: true });
+    }
+  });
+});

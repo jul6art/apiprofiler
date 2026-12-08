@@ -1225,7 +1225,8 @@
           "enum": [
             "prisma",
             "knex",
-            "drizzle"
+            "drizzle",
+            "typeorm"
           ],
           "type": "string"
         }
