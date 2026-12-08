@@ -6,6 +6,7 @@ import { Readable } from 'node:stream';
 import type { ReadableStream as NodeReadableStream } from 'node:stream/web';
 import type { ProfileStorage } from '@apiprofiler/core';
 import { isAllowedRequest } from '@apiprofiler/core';
+import type { McpActions } from '@apiprofiler/mcp';
 import { mcpFetchHandler } from '@apiprofiler/mcp';
 import { handleUiRequest } from '@apiprofiler/ui';
 import { pathOf } from './options.ts';
@@ -19,6 +20,8 @@ export interface HandlerContext {
   /** Path below `basePath`, starting with `/` (`/` for the base path itself). */
   readonly subPath: string;
   readonly ide: string;
+  /** The MCP action tools the application turned on, if any. */
+  readonly mcpActions?: McpActions;
 }
 
 /**
@@ -32,7 +35,9 @@ export type ProfilerHandler = (
 
 /** The MCP server, Streamable HTTP, under `<path>/mcp`. */
 const handleMcpRequest: ProfilerHandler = (request, context) =>
-  context.subPath === '/mcp' ? mcpFetchHandler(context.storage)(request) : undefined;
+  context.subPath === '/mcp'
+    ? mcpFetchHandler(context.storage, undefined, context.mcpActions)(request)
+    : undefined;
 
 const handlers: ProfilerHandler[] = [handleMcpRequest, handleUiRequest];
 
@@ -78,6 +83,7 @@ export async function handleProfilerRequest(
     basePath,
     subPath: url.pathname.slice(basePath.length) || '/',
     ide: runtime.options.ide,
+    ...(runtime.mcpActions === undefined ? {} : { mcpActions: runtime.mcpActions }),
   };
   try {
     for (const handler of handlers) {

@@ -104,7 +104,10 @@ rendered from a template and an e-mail.
   reads the same profiles — even when the application has stopped or just crashed. An agent changes
   the code, calls the API, reads the `X-Debug-Token` header, then asks for the profile
   (`get_profile`) and a deterministic diagnosis (`diagnose`); `wait_for_profile` and
-  `compare_profiles` prove the effect of a change.
+  `compare_profiles` prove the effect of a change. Two action tools, off by default, come with the
+  `mcp: { actions: true }` option (or `APIPROFILER_MCP_ACTIONS=1`): `replay_request` sends a
+  recorded request again, without its cookies and authorization, and `explain_query` asks
+  PostgreSQL for a query's plan, through the application's `pg.Pool`, without running it.
 - **Already on OpenTelemetry?** When the project depends on an OpenTelemetry SDK (or Sentry, built
   on one), the profiler joins the application's tracer provider instead of registering its own: the
   application's exporters keep every span. `APIPROFILER_OTEL=own|attach|off` overrides the choice.

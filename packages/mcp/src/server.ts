@@ -5,6 +5,8 @@ import type { CallToolResult, ReadResourceResult } from '@modelcontextprotocol/s
 import { createMcpHandler, McpServer, ResourceTemplate } from '@modelcontextprotocol/server';
 import { StdioServerTransport } from '@modelcontextprotocol/server/stdio';
 import * as z from 'zod';
+import type { McpActions } from './actions.ts';
+import { explainQuery, replayRequest } from './actions.ts';
 import type { ToolAnswer } from './tools.ts';
 import {
   compareProfiles,
@@ -63,6 +65,8 @@ export function toolResult(answer: ToolAnswer): CallToolResult {
 export interface McpServerOptions {
   readonly storage: ProfileStorage;
   readonly version?: string;
+  /** The action tools to offer: none by default. */
+  readonly actions?: McpActions;
 }
 
 /** The MCP server of the profiler: read-only tools and resources over a profile storage. */
@@ -255,6 +259,43 @@ export function createProfilerMcpServer(options: McpServerOptions): McpServer {
     async (input) => toolResult(await compareProfiles(storage, input)),
   );
 
+  const actions = options.actions;
+  if (actions?.replay === true) {
+    server.registerTool(
+      'replay_request',
+      {
+        title: 'Replay a request',
+        description:
+          'Sends a recorded request again to the application on this machine, without its cookies and authorization, and returns the token of the new profile. It runs the request for real: a POST creates again what it created. Turned on by the mcp.actions option.',
+        inputSchema: z.object({ token: token.describe('The profile of the request to replay.') }),
+        annotations: {
+          readOnlyHint: false,
+          destructiveHint: true,
+          idempotentHint: false,
+          openWorldHint: false,
+        },
+      },
+      async (input) => toolResult(await replayRequest(storage, actions, input)),
+    );
+  }
+  const explainer = actions?.explain;
+  if (explainer !== undefined) {
+    server.registerTool(
+      'explain_query',
+      {
+        title: 'Explain a query',
+        description:
+          "The execution plan of a recorded SQL query (PostgreSQL), from the application's database, with EXPLAIN and without running the query. Turned on by the mcp.actions option.",
+        inputSchema: z.object({
+          token,
+          queryId: z.number().int().min(1).describe('The id of the query in the db panel.'),
+        }),
+        annotations: READ_ONLY,
+      },
+      async (input) => toolResult(await explainQuery(storage, explainer, input)),
+    );
+  }
+
   const json = (uri: URL, answer: ToolAnswer): ReadResourceResult => ({
     contents: [
       {
@@ -299,7 +340,11 @@ function tokenOf(value: unknown): string {
   return text === 'latest' || isProfileToken(text) ? text : 'invalid';
 }
 
-const handlers = new WeakMap<ProfileStorage, (request: Request) => Promise<Response>>();
+const NO_ACTIONS: McpActions = {};
+const handlers = new WeakMap<
+  ProfileStorage,
+  WeakMap<McpActions, (request: Request) => Promise<Response>>
+>();
 
 /**
  * The Streamable HTTP endpoint, stateless: the 2026-07-28 revision, and 2025-era clients
@@ -308,15 +353,27 @@ const handlers = new WeakMap<ProfileStorage, (request: Request) => Promise<Respo
 export function mcpFetchHandler(
   storage: ProfileStorage,
   version?: string,
+  actions?: McpActions,
 ): (request: Request) => Promise<Response> {
-  let handler = handlers.get(storage);
+  const key = actions ?? NO_ACTIONS;
+  let byActions = handlers.get(storage);
+  if (byActions === undefined) {
+    byActions = new WeakMap();
+    handlers.set(storage, byActions);
+  }
+  let handler = byActions.get(key);
   if (handler === undefined) {
     const mcp = createMcpHandler(
-      () => createProfilerMcpServer({ storage, ...(version === undefined ? {} : { version }) }),
+      () =>
+        createProfilerMcpServer({
+          storage,
+          ...(version === undefined ? {} : { version }),
+          ...(actions === undefined ? {} : { actions }),
+        }),
       { legacy: 'stateless' },
     );
     handler = (request) => mcp.fetch(request);
-    handlers.set(storage, handler);
+    byActions.set(key, handler);
   }
   return handler;
 }
@@ -325,6 +382,8 @@ export interface StdioOptions {
   /** The profile folder; defaults to the project's `.apiprofiler/`. */
   readonly directory?: string;
   readonly version?: string;
+  /** Offers replay_request: the application is reached over HTTP. */
+  readonly replay?: boolean;
 }
 
 /** Serves the profiles of a folder over stdio, for `apiprofiler mcp`. */
@@ -335,6 +394,7 @@ export async function serveStdio(options: StdioOptions = {}): Promise<McpServer>
   const server = createProfilerMcpServer({
     storage,
     ...(options.version === undefined ? {} : { version: options.version }),
+    ...(options.replay === true ? { actions: { replay: true } } : {}),
   });
   await server.connect(new StdioServerTransport());
   return server;

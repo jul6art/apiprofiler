@@ -41,6 +41,13 @@ export interface ProfilerOptions {
    * set by `?access_token=<token>`. Defaults to APIPROFILER_TOKEN; required in production.
    */
   readonly accessToken?: string;
+  readonly mcp?: {
+    /**
+     * Offer the MCP action tools, off by default: replay_request sends a recorded request again,
+     * explain_query asks PostgreSQL for a query's plan. APIPROFILER_MCP_ACTIONS=1 turns them on.
+     */
+    readonly actions?: boolean;
+  };
 }
 
 export interface ResolvedOptions {
@@ -59,6 +66,7 @@ export interface ResolvedOptions {
   readonly getUser: (request: IncomingMessage) => unknown;
   readonly service: string | undefined;
   readonly accessToken: string | undefined;
+  readonly mcpActions: boolean;
 }
 
 export const DEFAULT_PATH = '/_profiler';
@@ -137,6 +145,10 @@ export function resolveOptions(
     getUser: options.getUser ?? ((request) => (request as { user?: unknown }).user),
     service: options.service,
     accessToken: options.accessToken ?? (env['APIPROFILER_TOKEN'] || undefined),
+    mcpActions:
+      env['APIPROFILER_MCP_ACTIONS'] === undefined || env['APIPROFILER_MCP_ACTIONS'] === ''
+        ? (options.mcp?.actions ?? false)
+        : env['APIPROFILER_MCP_ACTIONS'] === '1',
   };
 }
 

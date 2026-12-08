@@ -10,6 +10,7 @@ import type {
   RouteEntry,
 } from '@apiprofiler/core';
 import { FileStorage, findProjectRoot, Recorder } from '@apiprofiler/core';
+import type { McpActions } from '@apiprofiler/mcp';
 import { collectConfig } from './config.ts';
 import { readConfigFile } from './config-file.ts';
 import { watchConsole } from './console.ts';
@@ -19,6 +20,7 @@ import { watchGraphql } from './graphql.ts';
 import { watchHttpServer } from './http-server.ts';
 import type { ProfilerOptions, ResolvedOptions } from './options.ts';
 import { resolveOptions } from './options.ts';
+import { explainPostgres } from './otel/pg-explain.ts';
 import { watchProcess } from './process.ts';
 import { Redirects } from './redirects.ts';
 import { stopLocalServer } from './server.ts';
@@ -68,6 +70,7 @@ export class Runtime {
   readonly #app: AppInfo;
   readonly #disposers: (() => void)[] = [];
   #config: ConfigCollector | undefined;
+  #mcpActions: McpActions | undefined;
   readonly #reported = new Map<string, number>();
 
   constructor(options: ResolvedOptions) {
@@ -83,6 +86,19 @@ export class Runtime {
 
   get storage(): ProfileStorage {
     return this.recorder.storage;
+  }
+
+  /** The MCP action tools, when the options turn them on; one object, so the server is reused. */
+  get mcpActions(): McpActions | undefined {
+    if (!this.options.mcpActions) return undefined;
+    if (this.#mcpActions?.allowedHosts !== this.options.allowedHosts) {
+      this.#mcpActions = {
+        replay: true,
+        explain: ({ system, statement, params }) => explainPostgres(system, statement, params),
+        allowedHosts: this.options.allowedHosts,
+      };
+    }
+    return this.#mcpActions;
   }
 
   /** Starts the collection: diagnostics channels, console, process events, event loop. */

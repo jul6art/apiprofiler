@@ -30,6 +30,7 @@ import { useProcessor, warnOnForeignProvider } from './attach.ts';
 import { CacheManagerInstrumentation } from './cache-manager.ts';
 import { ProfileLogProcessor } from './logs.ts';
 import { NodemailerInstrumentation } from './nodemailer.ts';
+import { PgPoolInstrumentation } from './pg-explain.ts';
 import { ProfileSpanProcessor } from './processor.ts';
 import {
   CACHE_HIT_ATTRIBUTE,
@@ -98,6 +99,7 @@ function instrumentations(runtime: Runtime): Instrumentation[] {
       },
     }),
     new PgInstrumentation({ enhancedDatabaseReporting: true }),
+    new PgPoolInstrumentation(),
     new MySQL2Instrumentation(),
     new MongoDBInstrumentation(),
     // Cache stores and message brokers: the cache and messages panels.

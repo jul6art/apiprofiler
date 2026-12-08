@@ -454,7 +454,8 @@ export async function getRoutes(
 }
 
 /** A profile by token or `latest`, waiting a little for a token that is being written. */
-async function find(storage: ProfileStorage, token: string): Promise<Profile | string> {
+/** The profile of a token, or `latest`; a message when there is none. */
+export async function find(storage: ProfileStorage, token: string): Promise<Profile | string> {
   if (token === 'latest') {
     const [latest] = await storage.list({ limit: 1 });
     if (latest === undefined)
@@ -474,7 +475,7 @@ async function find(storage: ProfileStorage, token: string): Promise<Profile | s
   }
 }
 
-function notFound(message: string): ToolAnswer {
+export function notFound(message: string): ToolAnswer {
   return { message, data: {}, isError: true };
 }
 

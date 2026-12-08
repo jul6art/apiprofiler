@@ -1,3 +1,11 @@
+export type {
+  Explainer,
+  ExplainInput,
+  ExplainQueryInput,
+  McpActions,
+  ReplayInput,
+} from './actions.ts';
+export { explainQuery, replayRequest } from './actions.ts';
 export type { McpServerOptions, StdioOptions } from './server.ts';
 export {
   createProfilerMcpServer,

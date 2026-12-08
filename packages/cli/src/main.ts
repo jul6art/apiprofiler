@@ -19,7 +19,9 @@ Usage:
   apiprofiler init [--yes] [--skip-install]   Set the project up: adapter, dev script, .gitignore, MCP server
   apiprofiler dev -- <command>               Run a command with the profiler preloaded
   apiprofiler run -- <command>               Profile a command as a whole (script, migration, job)
-  apiprofiler mcp [--dir <folder>]           Serve the profiles to a coding agent over stdio
+  apiprofiler mcp [--dir <folder>] [--actions]
+                                             Serve the profiles to a coding agent over stdio;
+                                             --actions adds replay_request
   apiprofiler --version | --help
 
 Profiles are kept in .apiprofiler/ at the root of the project (APIPROFILER_DIR to change it).`;
@@ -33,8 +35,14 @@ export async function main(argv: readonly string[]): Promise<number> {
       return run(rest[0] === '--' ? rest.slice(1) : rest);
     case 'mcp': {
       const directory = optionValue(rest, '--dir');
+      // Over stdio, the application is reached over HTTP: replay_request only.
+      const replay = rest.includes('--actions') || process.env['APIPROFILER_MCP_ACTIONS'] === '1';
       const { serveStdio } = await import('@apiprofiler/mcp');
-      await serveStdio({ version: VERSION, ...(directory === undefined ? {} : { directory }) });
+      await serveStdio({
+        version: VERSION,
+        ...(directory === undefined ? {} : { directory }),
+        ...(replay ? { replay: true } : {}),
+      });
       return await new Promise<number>(() => {
         // Serves until stdin closes; the process then exits on its own.
       });
