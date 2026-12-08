@@ -25,13 +25,14 @@ import pg from 'pg';
 const db = await PGlite.create();
 const socket = new PGLiteSocketServer({ db, port: 0, host: '127.0.0.1' });
 await socket.start();
-const pool = new pg.Client({
+// One connection: PGlite serves one at a time. The pool makes concurrent queries wait their turn.
+const pool = new pg.Pool({
+  max: 1,
   host: '127.0.0.1',
   port: Number(socket.getServerConn().split(':').pop()),
   user: 'postgres',
   database: 'postgres',
 });
-await pool.connect();
 await pool.query('CREATE TABLE orders (id serial primary key, customer text, total numeric)');
 await pool.query(
   'CREATE TABLE items (id serial primary key, order_id int, name text, price numeric)',
@@ -58,7 +59,8 @@ orders.on('order.confirmed', (order) => console.log(`order ${order.id} confirmed
 const mailer = nodemailer.createTransport({ jsonTransport: true });
 
 const app = express();
-app.use(profiler());
+// The MCP action tools, off by default: replay_request and explain_query.
+app.use(profiler({ mcp: { actions: true } }));
 app.use(express.json());
 
 // A template engine of a few lines: `{{name}}` writes a value of the data, escaped.
@@ -130,14 +132,6 @@ app.get('/api/orders/:id', async function showOrder(request, response) {
   response.json({ ...rows[0], computedTotal: total });
 });
 
-// One client runs one query at a time: resolvers that run together wait their turn.
-let queue = Promise.resolve();
-const serial = (text, values) => {
-  const run = queue.then(() => pool.query(text, values));
-  queue = run.catch(() => {});
-  return run;
-};
-
 // GraphQL: each order's items come from a resolver of their own, one query per order.
 const Item = new GraphQLObjectType({
   name: 'Item',
@@ -151,7 +145,7 @@ const Order = new GraphQLObjectType({
     items: {
       type: new GraphQLList(Item),
       resolve: async (order) =>
-        (await serial('SELECT name, price FROM items WHERE order_id = $1', [order.id])).rows,
+        (await pool.query('SELECT name, price FROM items WHERE order_id = $1', [order.id])).rows,
     },
   },
 });
@@ -161,7 +155,7 @@ const schema = new GraphQLSchema({
     fields: {
       orders: {
         type: new GraphQLList(Order),
-        resolve: async () => (await serial('SELECT * FROM orders ORDER BY id')).rows,
+        resolve: async () => (await pool.query('SELECT * FROM orders ORDER BY id')).rows,
       },
     },
   }),
