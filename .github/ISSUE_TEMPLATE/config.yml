@@ -1,0 +1,11 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Report a security vulnerability
+    url: https://github.com/jul6art/apiprofiler/security/advisories/new
+    about: The profiler reachable from outside or running in production, a secret left unmasked, a token reaching the file system. Reported privately, never as an issue.
+  - name: How to contribute
+    url: https://github.com/jul6art/apiprofiler/blob/master/.github/CONTRIBUTING.md
+    about: The quality gate (npm run check), what the CI adds on top of it, and the house rules.
+  - name: Documentation
+    url: https://github.com/jul6art/apiprofiler#readme
+    about: What apiprofiler is, the packages, and where the project stands.

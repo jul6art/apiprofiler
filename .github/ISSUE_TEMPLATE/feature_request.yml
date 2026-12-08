@@ -1,0 +1,55 @@
+name: Feature request
+description: Something apiprofiler should do, or do differently
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Worth knowing before you write: every panel, option and framework
+        is something the project maintains across library versions. The bar
+        is a problem you actually hit while debugging, not a case that might
+        one day come up.
+  - type: textarea
+    id: problem
+    attributes:
+      label: The problem
+      description: What were you trying to find out, and what did you have to do instead?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What you propose
+      description: |
+        Be concrete: a panel and what it shows, an option, an MCP tool and its
+        output, a framework. Sketch what you would like to see or write.
+    validations:
+      required: true
+  - type: input
+    id: symfony
+    attributes:
+      label: Symfony WebProfiler equivalent
+      description: If the Symfony WebProfiler already does this, which panel or feature?
+      placeholder: Doctrine panel, Mailer panel, toolbar AJAX list…
+    validations:
+      required: false
+  - type: dropdown
+    id: breaking
+    attributes:
+      label: Does it change anything for existing users?
+      options:
+        - "No: existing code and configuration keep working untouched"
+        - "Yes: applications must change code or configuration"
+        - I am not sure
+    validations:
+      required: true
+  - type: textarea
+    id: collection
+    attributes:
+      label: Where the data comes from
+      description: |
+        An OpenTelemetry instrumentation, a Node.js diagnostics channel, a
+        framework hook, or code to write by hand? apiprofiler prefers what is
+        maintained upstream.
+    validations:
+      required: false
