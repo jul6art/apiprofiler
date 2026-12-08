@@ -1,18 +1,23 @@
 import type { IncomingMessage } from 'node:http';
 import fastifyOtel from '@fastify/otel';
+import type { Span } from '@opentelemetry/api';
 import { context, logs, propagation, trace } from '@opentelemetry/api';
 import { AsyncLocalStorageContextManager } from '@opentelemetry/context-async-hooks';
 import { W3CTraceContextPropagator } from '@opentelemetry/core';
 import type { Instrumentation } from '@opentelemetry/instrumentation';
 import { registerInstrumentations } from '@opentelemetry/instrumentation';
+import { AmqplibInstrumentation } from '@opentelemetry/instrumentation-amqplib';
 import { BunyanInstrumentation } from '@opentelemetry/instrumentation-bunyan';
 import { ExpressInstrumentation } from '@opentelemetry/instrumentation-express';
 import { HttpInstrumentation } from '@opentelemetry/instrumentation-http';
+import { IORedisInstrumentation } from '@opentelemetry/instrumentation-ioredis';
+import { KafkaJsInstrumentation } from '@opentelemetry/instrumentation-kafkajs';
 import { MongoDBInstrumentation } from '@opentelemetry/instrumentation-mongodb';
 import { MySQL2Instrumentation } from '@opentelemetry/instrumentation-mysql2';
 import { NestInstrumentation } from '@opentelemetry/instrumentation-nestjs-core';
 import { PgInstrumentation } from '@opentelemetry/instrumentation-pg';
 import { PinoInstrumentation } from '@opentelemetry/instrumentation-pino';
+import { RedisInstrumentation } from '@opentelemetry/instrumentation-redis';
 import { UndiciInstrumentation } from '@opentelemetry/instrumentation-undici';
 import { WinstonInstrumentation } from '@opentelemetry/instrumentation-winston';
 import { LoggerProvider } from '@opentelemetry/sdk-logs';
@@ -21,8 +26,14 @@ import { isIgnored } from '../options.ts';
 import type { Runtime } from '../runtime.ts';
 import { useProcessor, warnOnForeignProvider } from './attach.ts';
 import { ProfileLogProcessor } from './logs.ts';
+import { NodemailerInstrumentation } from './nodemailer.ts';
 import { ProfileSpanProcessor } from './processor.ts';
-import { LINKED_LINK_ATTRIBUTE, LINKED_TOKEN_ATTRIBUTE, rawHeader } from './spans.ts';
+import {
+  LINKED_LINK_ATTRIBUTE,
+  LINKED_TOKEN_ATTRIBUTE,
+  RESENT_ATTRIBUTE,
+  rawHeader,
+} from './spans.ts';
 
 /**
  * Registers the tracer provider, the context manager, the propagator and the instrumentations.
@@ -85,6 +96,12 @@ function instrumentations(runtime: Runtime): Instrumentation[] {
     new PgInstrumentation({ enhancedDatabaseReporting: true }),
     new MySQL2Instrumentation(),
     new MongoDBInstrumentation(),
+    // Cache stores and message brokers: the cache and messages panels.
+    new IORedisInstrumentation({ requestHook: markResentCommand() }),
+    new RedisInstrumentation(),
+    new AmqplibInstrumentation(),
+    new KafkaJsInstrumentation(),
+    new NodemailerInstrumentation(runtime),
     // The lifecycle of a request, in the timeline: middlewares and handlers, hooks, guards.
     new ExpressInstrumentation(),
     new NestInstrumentation(),
@@ -108,4 +125,18 @@ function linkProfile(
 ): void {
   if (typeof token === 'string') span.setAttribute(LINKED_TOKEN_ATTRIBUTE, token);
   if (typeof link === 'string') span.setAttribute(LINKED_LINK_ATTRIBUTE, link);
+}
+
+/**
+ * ioredis sends a command again when it flushes its offline queue (a command issued before the
+ * connection is ready) or retries it: the same command, with the same arguments array, gets a
+ * second span. The cache panel keeps the first, the call the application made.
+ */
+function markResentCommand(): (span: Span, info: { cmdArgs: unknown }) => void {
+  const sent = new WeakSet<object>();
+  return (span, { cmdArgs }) => {
+    if (typeof cmdArgs !== 'object' || cmdArgs === null) return;
+    if (sent.has(cmdArgs)) span.setAttribute(RESENT_ATTRIBUTE, true);
+    else sent.add(cmdArgs);
+  };
 }

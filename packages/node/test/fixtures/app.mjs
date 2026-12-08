@@ -1,10 +1,14 @@
 // An application run under the preload by preload.test.ts: `node --import <register> app.mjs <scenario>`.
 import { createServer } from 'node:http';
+import { createServer as createTcpServer } from 'node:net';
 import { getRuntime } from '@apiprofiler/node';
 import { PGlite } from '@electric-sql/pglite';
 import { PGLiteSocketServer } from '@electric-sql/pglite-socket';
+import { SpanKind, trace } from '@opentelemetry/api';
 import bunyan from 'bunyan';
 import express from 'express';
+import Redis from 'ioredis';
+import nodemailer from 'nodemailer';
 import pg from 'pg';
 import pino from 'pino';
 import winston from 'winston';
@@ -27,6 +31,25 @@ const client = new pg.Client({
 });
 await client.connect();
 await client.query('CREATE TABLE items (id int, order_id int, password text)');
+
+// A Redis server of a few lines: every command gets +OK.
+const fakeRedis = createTcpServer((socket) => {
+  socket.on('data', (chunk) => {
+    const commands = String(chunk)
+      .split('\r\n')
+      .filter((line) => /^\*\d+$/.test(line)).length;
+    socket.write('+OK\r\n'.repeat(commands));
+  });
+});
+await new Promise((resolve) => fakeRedis.listen(0, '127.0.0.1', resolve));
+const redis = new Redis({
+  host: '127.0.0.1',
+  port: fakeRedis.address().port,
+  enableReadyCheck: false,
+  lazyConnect: true,
+  disableClientInfo: true,
+});
+const mailer = nodemailer.createTransport({ jsonTransport: true });
 
 const listen = (server) =>
   new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve(server.address().port)));
@@ -60,6 +83,33 @@ const app = createServer(async (request, response) => {
     console.error('the query failed');
     response.statusCode = 500;
     response.end('fail');
+  } else if (request.url === '/cache') {
+    await redis.set('user:7', 'Ada');
+    await redis.get('user:7');
+    response.end('cached');
+  } else if (request.url === '/mail') {
+    await mailer.sendMail({
+      from: 'Shop <shop@example.test>',
+      to: 'ada@example.test',
+      subject: 'Your order',
+      html: '<p>Thank you</p>',
+      attachments: [{ filename: 'invoice.pdf', content: 'pdf', contentType: 'application/pdf' }],
+    });
+    response.end('mailed');
+  } else if (request.url === '/publish') {
+    // The span amqplib's instrumentation opens on a publish to the default exchange (no broker here).
+    trace
+      .getTracer('@opentelemetry/instrumentation-amqplib')
+      .startSpan('publish <default>', {
+        kind: SpanKind.PRODUCER,
+        attributes: {
+          'messaging.system': 'rabbitmq',
+          'messaging.destination': '',
+          'messaging.rabbitmq.routing_key': 'orders',
+        },
+      })
+      .end();
+    response.end('published');
   } else if (request.url === '/logs') {
     pinoLogger.warn({ orderId: 7 }, 'pino says the stock is low');
     winstonLogger.error('winston says the payment failed');
@@ -79,7 +129,7 @@ const port = await listen(app);
 const tokens = {};
 for (const path of scenario === 'crash'
   ? ['/orders', '/crash']
-  : ['/orders', '/proxy', '/fail', '/logs', '/express/hello']) {
+  : ['/orders', '/proxy', '/fail', '/logs', '/express/hello', '/cache', '/mail', '/publish']) {
   const response = await fetch(`http://localhost:${port}${path}`).catch(() => undefined);
   tokens[path] = response?.headers.get('x-debug-token') ?? null;
   await response?.text();
@@ -88,6 +138,8 @@ for (const path of scenario === 'crash'
 await new Promise((resolve) => setTimeout(resolve, 100));
 await getRuntime()?.recorder.flush();
 process.stdout.write(JSON.stringify(tokens));
+redis.disconnect();
+fakeRedis.close();
 await client.end();
 await database.stop();
 app.close();

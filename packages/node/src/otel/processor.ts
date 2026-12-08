@@ -18,6 +18,7 @@ import {
   LINKED_TOKEN_ATTRIBUTE,
   number,
   parentSpanId,
+  RESENT_ATTRIBUTE,
   scopeName,
   text,
 } from './spans.ts';
@@ -229,6 +230,45 @@ export class ProfileSpanProcessor implements SpanProcessor {
           ? { profileToken: linkedToken }
           : {}),
         ...(linkedLink === undefined ? {} : { profileLink: linkedLink }),
+      });
+    } else if (category === 'cache' && attributes[RESENT_ATTRIBUTE] !== true) {
+      const statement = text(attributes, 'db.query.text', 'db.statement');
+      profile.addCacheCall({
+        system: dbSystem(attributes) ?? 'cache',
+        operation:
+          text(attributes, 'db.operation.name', 'db.operation') ??
+          statement?.split(' ')[0] ??
+          span.name,
+        ...(statement === undefined ? {} : { statement }),
+        startTime,
+        durationMs,
+        spanId: span.spanContext().spanId,
+        ...(failed && error !== undefined ? { error } : {}),
+        ...(entry.origin === undefined ? {} : { origin: entry.origin }),
+      });
+    } else if (category === 'queue' && span.kind !== SpanKind.CONSUMER) {
+      // amqplib publishes to an exchange; the default one is empty, and the routing key names the queue.
+      const destination =
+        text(attributes, 'messaging.destination.name', 'messaging.destination') ??
+        text(
+          attributes,
+          'messaging.rabbitmq.destination.routing_key',
+          'messaging.rabbitmq.routing_key',
+        );
+      profile.addMessage({
+        system: text(attributes, 'messaging.system') ?? 'queue',
+        operation:
+          text(
+            attributes,
+            'messaging.operation.type',
+            'messaging.operation.name',
+            'messaging.operation',
+          ) ?? 'send',
+        ...(destination === undefined ? {} : { destination }),
+        startTime,
+        durationMs,
+        spanId: span.spanContext().spanId,
+        ...(failed && error !== undefined ? { error } : {}),
       });
     } else if (category === 'request') {
       const route = text(attributes, 'http.route');

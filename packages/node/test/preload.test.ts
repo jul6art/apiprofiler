@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type {
+  CacheCollector,
   DbCollector,
   ExceptionCollector,
   HttpClientCollector,
@@ -128,6 +129,46 @@ describe('the preload', () => {
       expect.arrayContaining(['middleware - jsonParser', 'request handler']),
     );
     expect(profile.spans[0]?.name).toBe('GET /express/hello');
+  });
+
+  it('records the calls to a cache store', async () => {
+    const profile = await read(storage, tokens['/cache']);
+    const cache = profile.collectors['cache'] as CacheCollector;
+    // The first command connects (lazyConnect) and waits in ioredis' offline queue, which sends
+    // it again: it is listed once.
+    const calls = [...cache.calls].sort((a, b) => a.start - b.start);
+    expect(calls.map((call) => [call.system, call.operation, call.statement])).toEqual([
+      ['redis', 'set', 'set user:7 [1 other arguments]'],
+      ['redis', 'connect', 'connect'],
+      ['redis', 'get', 'get user:7'],
+    ]);
+    expect(calls[0]?.origin?.file).toMatch(/fixtures\/app\.mjs$/);
+    expect(profile.summary.counts.cacheCalls).toBe(3);
+    expect(profile.summary.counts.queries).toBe(0);
+  });
+
+  it('records the messages sent to a broker', async () => {
+    const profile = await read(storage, tokens['/publish']);
+    expect(profile.collectors['messages']).toMatchObject({
+      messages: [{ system: 'rabbitmq', operation: 'send', destination: 'orders' }],
+    });
+    expect(profile.summary.counts.messages).toBe(1);
+  });
+
+  it('records the e-mails sent with nodemailer', async () => {
+    const profile = await read(storage, tokens['/mail']);
+    expect(profile.collectors['mails']).toMatchObject({
+      mails: [
+        {
+          from: 'Shop <shop@example.test>',
+          to: ['ada@example.test'],
+          subject: 'Your order',
+          html: '<p>Thank you</p>',
+          attachments: [{ filename: 'invoice.pdf', contentType: 'application/pdf' }],
+        },
+      ],
+    });
+    expect(profile.summary.counts.mails).toBe(1);
   });
 
   it('writes the open profiles of a process that crashes', async () => {

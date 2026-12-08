@@ -6,6 +6,8 @@ import { CATEGORY_ATTRIBUTE } from '../api.ts';
 /** Attribute holding the token of the profile of a called service. */
 export const LINKED_TOKEN_ATTRIBUTE = 'apiprofiler.linked_token';
 export const LINKED_LINK_ATTRIBUTE = 'apiprofiler.linked_link';
+/** On a command a client sends again (ioredis' offline queue, a retry): the first span is the call. */
+export const RESENT_ATTRIBUTE = 'apiprofiler.resent';
 
 const KINDS: readonly SpanKind[] = ['internal', 'server', 'client', 'producer', 'consumer'];
 const CACHE_SYSTEMS = new Set(['redis', 'memcached', 'valkey']);

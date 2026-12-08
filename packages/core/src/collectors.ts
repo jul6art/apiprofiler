@@ -208,6 +208,8 @@ export interface CacheCallRecord {
   readonly durationMs: number;
   readonly spanId?: string;
   readonly error?: string;
+  /** Where the application made the call. */
+  readonly origin?: CodeLocation;
 }
 
 export interface CacheCollector {
