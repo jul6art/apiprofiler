@@ -44,6 +44,18 @@ const client = new pg.Client({
 await client.connect();
 await client.query('CREATE TABLE items (id int, order_id int, password text)');
 
+// A pg.Pool, on a database of its own: each query checks a client out (pg-pool.connect).
+const poolDb = await PGlite.create();
+const poolDatabase = new PGLiteSocketServer({ db: poolDb, port: 0, host: '127.0.0.1' });
+await poolDatabase.start();
+const pool = new pg.Pool({
+  host: '127.0.0.1',
+  port: Number(poolDatabase.getServerConn().split(':').pop()),
+  user: 'postgres',
+  database: 'postgres',
+  max: 1,
+});
+
 // Knex over pg, on a database of its own: PGlite's socket server serves one connection at a time.
 const knexDb = await PGlite.create();
 const knexDatabase = new PGLiteSocketServer({ db: knexDb, port: 0, host: '127.0.0.1' });
@@ -164,6 +176,10 @@ const app = createServer(async (request, response) => {
     await redis.get('user:7');
     await redis.get('missing');
     response.end('cached');
+  } else if (request.url === '/pool') {
+    await pool.query('SELECT 1 AS one');
+    await pool.query('SELECT 2 AS two');
+    response.end('ok');
   } else if (request.url === '/knex') {
     await orm('orders').where({ id: 2 }).select('customer');
     response.end('ok');
@@ -237,6 +253,7 @@ for (const path of scenario === 'crash'
       '/cache',
       '/cache-manager',
       '/knex',
+      '/pool',
       '/memcached',
       '/mail',
       '/publish',
@@ -257,6 +274,8 @@ fakeMemcached.close();
 await client.end();
 await database.stop();
 await orm.destroy();
+await pool.end();
+await poolDatabase.stop();
 await knexDatabase.stop();
 app.close();
 upstream.close();

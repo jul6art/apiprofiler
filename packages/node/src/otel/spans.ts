@@ -65,6 +65,18 @@ export function categoryOf(
   return 'other';
 }
 
+/**
+ * A database span that opens a connection rather than runs a query (`pg-pool.connect`,
+ * `pg.connect`): no statement, and a name that says so. It is database time in the timeline,
+ * not a query of the database panel.
+ */
+export function isConnection(span: Pick<ReadableSpan, 'name' | 'attributes'>): boolean {
+  return (
+    text(span.attributes, 'db.query.text', 'db.statement') === undefined &&
+    /(?:^|[.\s])connect$/i.test(span.name)
+  );
+}
+
 /** The message of the first exception event of a span. */
 export function exceptionMessage(span: Pick<ReadableSpan, 'events'>): string | undefined {
   const event = span.events.find((candidate) => candidate.name === 'exception');

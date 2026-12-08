@@ -14,6 +14,7 @@ import {
   exceptionMessage,
   hrToMs,
   httpMethod,
+  isConnection,
   kindOf,
   LINKED_LINK_ATTRIBUTE,
   LINKED_TOKEN_ATTRIBUTE,
@@ -90,7 +91,7 @@ export class ProfileSpanProcessor implements SpanProcessor {
       const profile = this.#profileFor(span);
       if (profile === undefined) return;
       const parentId = parentSpanId(span);
-      const query = profile.profile !== null && categoryOf(span) === 'db';
+      const query = profile.profile !== null && categoryOf(span) === 'db' && !isConnection(span);
       let origin =
         profile.profile !== null && dbSystem(span.attributes) !== undefined
           ? callSite(this.#runtime, this.onStart)
@@ -221,7 +222,7 @@ export class ProfileSpanProcessor implements SpanProcessor {
 
     if (scopeName(span) === GRAPHQL_SCOPE) this.#recordGraphql(profile, span, entry, error);
 
-    if (category === 'db' && entry.wrapsQuery !== true) {
+    if (category === 'db' && entry.query === true && entry.wrapsQuery !== true) {
       const statement = text(attributes, 'db.query.text', 'db.statement') ?? span.name;
       const values = attributes['db.postgresql.values'];
       const operation = text(attributes, 'db.operation.name', 'db.operation');

@@ -153,6 +153,15 @@ describe('the preload', () => {
     expect(profile.summary.counts.queries).toBe(0);
   });
 
+  it('leaves the connections of a pg.Pool out of the queries', async () => {
+    const profile = await read(storage, tokens['/pool']);
+    const queries = (profile.collectors['db'] as DbCollector).queries;
+    expect(queries.map((query) => query.statement)).toEqual(['SELECT 1 AS one', 'SELECT 2 AS two']);
+    expect(profile.summary.alerts).not.toContain('duplicate-query');
+    // Waiting for a connection is still database time in the timeline.
+    expect(profile.spans.map((span) => span.name)).toContain('pg-pool.connect');
+  });
+
   it("lists a query once when an ORM's span wraps its driver's (Knex over pg)", async () => {
     const profile = await read(storage, tokens['/knex']);
     const queries = (profile.collectors['db'] as DbCollector).queries;
