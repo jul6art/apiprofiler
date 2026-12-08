@@ -4,7 +4,7 @@ import type { IncomingMessage } from 'node:http';
 import { createRequire } from 'node:module';
 import type { AddressInfo } from 'node:net';
 import { fileURLToPath } from 'node:url';
-import type { SecurityCollector } from '@apiprofiler/core';
+import type { SecurityCollector, SerializerCollector } from '@apiprofiler/core';
 import { MemoryStorage } from '@apiprofiler/core';
 import { getRuntime } from '@apiprofiler/node';
 import { adapterSuite } from '@apiprofiler/test-suite';
@@ -18,6 +18,7 @@ import type {
 import {
   BadRequestException,
   Body,
+  ClassSerializerInterceptor,
   Controller,
   Get,
   Injectable,
@@ -32,6 +33,7 @@ import {
 import { NestFactory } from '@nestjs/core';
 import { AuthGuard } from '@nestjs/passport';
 import type { NestExpressApplication } from '@nestjs/platform-express';
+import { Exclude } from 'class-transformer';
 import type { Observable } from 'rxjs';
 import { of } from 'rxjs';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -161,9 +163,24 @@ class TimingInterceptor implements NestInterceptor {
 }
 Injectable()(TimingInterceptor);
 
+/** A user whose password class-transformer leaves out. */
+class UserEntity {
+  id = 0;
+  name = '';
+  password = '';
+  constructor(fields: Partial<UserEntity>) {
+    Object.assign(this, fields);
+  }
+}
+Exclude()(UserEntity.prototype, 'password');
+
 class AdminController {
   admin(): string {
     return 'welcome';
+  }
+
+  account(): UserEntity {
+    return new UserEntity({ id: 1, name: 'ada', password: 'hunter2' });
   }
 
   me(): string {
@@ -181,6 +198,8 @@ Get('admin')(...adminMethod('admin'));
 UseGuards(TokenGuard, RolesGuard)(...adminMethod('admin'));
 UseInterceptors(TimingInterceptor)(...adminMethod('admin'));
 Get('me')(...adminMethod('me'));
+Get('account')(...adminMethod('account'));
+UseInterceptors(ClassSerializerInterceptor)(...adminMethod('account'));
 UseGuards(AuthGuard('header'))(...adminMethod('me'));
 
 // The passport that @nestjs/passport uses, with a strategy that signs in whoever sends `x-user`.
@@ -278,6 +297,17 @@ describe('nestjs guards', () => {
     expect(user.lifecycle).toEqual([
       ['guard - TokenGuard', 'unset'],
       ['guard - RolesGuard', 'error'],
+    ]);
+  });
+
+  it('times ClassSerializerInterceptor, then the JSON it gives Express', async () => {
+    const response = await fetch(`${url}/account`);
+    expect(await response.json()).toEqual({ id: 1, name: 'ada' });
+    const profile = await profileOf(response, { storage });
+    const { serializations } = profile.collectors['serializer'] as SerializerCollector;
+    expect(serializations.map((item) => [item.serializer, item.shape])).toEqual([
+      ['class-transformer', 'object of 3 keys'],
+      ['JSON.stringify', 'object of 2 keys'],
     ]);
   });
 
