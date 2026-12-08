@@ -9,6 +9,15 @@
       "path": "packages/core/test"
     },
     {
+      "path": "packages/ui"
+    },
+    {
+      "path": "packages/ui/src/client"
+    },
+    {
+      "path": "packages/ui/test"
+    },
+    {
       "path": "packages/node"
     },
     {

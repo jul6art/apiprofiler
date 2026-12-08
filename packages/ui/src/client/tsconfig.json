@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json.schemastore.org/tsconfig",
+  "extends": "../../../../tsconfig.base.json",
+  "compilerOptions": {
+    "rootDir": ".",
+    "outDir": "../../dist/client",
+    "lib": ["es2024", "dom", "dom.iterable"],
+    "types": [],
+    "declaration": true,
+    "isolatedDeclarations": false
+  },
+  "include": ["."],
+  "references": [{ "path": "../../../core" }]
+}

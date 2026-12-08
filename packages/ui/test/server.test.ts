@@ -1,0 +1,148 @@
+import type { Profile } from '@apiprofiler/core';
+import { createTokenGenerator, emptyCounts, MemoryStorage } from '@apiprofiler/core';
+import { beforeEach, describe, expect, it } from 'vitest';
+import type { UiContext } from '../src/server/index.ts';
+import { handleUiRequest, listQuery } from '../src/server/index.ts';
+
+const generate = createTokenGenerator();
+let storage: MemoryStorage;
+
+function profile(overrides: Partial<Profile> = {}): Profile {
+  return {
+    token: generate(),
+    schemaVersion: 1,
+    type: 'request',
+    traceId: null,
+    parentToken: null,
+    startedAt: new Date().toISOString(),
+    durationMs: 12,
+    summary: { method: 'GET', url: '/orders', status: 200, counts: emptyCounts(), alerts: [] },
+    app: { name: 'app', pid: 1, runtime: { name: 'node', version: 'v24' } },
+    collectors: {},
+    spans: [],
+    alerts: [],
+    ...overrides,
+  };
+}
+
+async function get(subPath: string, method = 'GET'): Promise<Response | undefined> {
+  const request = new Request(`http://localhost/_profiler${subPath}`, { method });
+  const context: UiContext = {
+    storage,
+    basePath: '/_profiler',
+    subPath: subPath.split('?')[0] ?? '/',
+    ide: 'vscode',
+  };
+  return handleUiRequest(request, context);
+}
+
+beforeEach(() => {
+  storage = new MemoryStorage();
+});
+
+describe('handleUiRequest', () => {
+  it('serves the page of the list and of a profile, under a strict CSP', async () => {
+    for (const path of ['/', `/${generate()}`]) {
+      const response = await get(path);
+      expect(response?.status).toBe(200);
+      expect(response?.headers.get('content-type')).toBe('text/html; charset=utf-8');
+      expect(response?.headers.get('content-security-policy')).toContain("script-src 'self'");
+      expect(response?.headers.get('content-security-policy')).not.toContain('unsafe-inline');
+      const html = await response?.text();
+      expect(html).toContain(
+        '<script type="module" src="/_profiler/assets/client/main.js"></script>',
+      );
+      expect(html).toContain('<meta name="apiprofiler-ide" content="vscode">');
+    }
+  });
+
+  it('redirects /latest to the newest profile, or to the list', async () => {
+    expect((await get('/latest'))?.headers.get('location')).toBe('/_profiler/');
+    await storage.write(profile());
+    const newest = profile();
+    await storage.write(newest);
+    expect((await get('/latest'))?.headers.get('location')).toBe(`/_profiler/${newest.token}`);
+  });
+
+  it('lists and reads profiles', async () => {
+    const parent = profile();
+    const child = profile({
+      parentToken: parent.token,
+      summary: { ...parent.summary, url: '/child', status: 500 },
+    });
+    await storage.write(parent);
+    await storage.write(child);
+
+    const list = (await (await get('/api/profiles?status=5xx'))?.json()) as { token: string }[];
+    expect(list.map((header) => header.token)).toEqual([child.token]);
+    expect(await (await get(`/api/profiles/${parent.token}`))?.json()).toEqual(parent);
+    const children = (await (await get(`/api/profiles/${parent.token}/children`))?.json()) as {
+      token: string;
+    }[];
+    expect(children.map((header) => header.token)).toEqual([child.token]);
+  });
+
+  it('says when a recent profile is still being written', async () => {
+    const recent = await get(`/api/profiles/${generate()}`);
+    expect(recent?.status).toBe(404);
+    expect(await recent?.json()).toEqual({
+      error: 'This profile is being written.',
+      pending: true,
+    });
+    const old = await get('/api/profiles/00000000000000');
+    expect(await old?.json()).toEqual({ error: 'Profile not found.', pending: false });
+  });
+
+  it('serves its own static files only', async () => {
+    const css = await get('/assets/app.css');
+    expect(css?.status).toBe(200);
+    expect(css?.headers.get('content-type')).toBe('text/css; charset=utf-8');
+    const script = await get('/assets/client/main.js');
+    expect(script?.headers.get('content-type')).toBe('text/javascript; charset=utf-8');
+    for (const path of [
+      '/assets/../package.json',
+      '/assets/client/../../package.json',
+      '/assets/client/main.js.map',
+      '/assets/nope.css',
+    ]) {
+      expect((await get(path))?.status).toBe(404);
+    }
+  });
+
+  it('leaves other paths and methods to the next handler', async () => {
+    expect(await get('/mcp')).toBeUndefined();
+    expect(await get('/api/unknown')).toBeUndefined();
+    expect(await get('/', 'POST')).toBeUndefined();
+  });
+});
+
+describe('listQuery', () => {
+  it('reads the filters of the list', () => {
+    expect(
+      listQuery(
+        new URLSearchParams(
+          'type=job&method=post&url=%20orders%20&status=4xx&minDurationMs=10&alert=n%2B1&limit=20',
+        ),
+      ),
+    ).toEqual({
+      type: 'job',
+      method: 'post',
+      urlContains: 'orders',
+      minStatus: 400,
+      maxStatus: 499,
+      minDurationMs: 10,
+      hasAlert: 'n+1',
+      limit: 20,
+    });
+    expect(listQuery(new URLSearchParams('status=404&alert=any'))).toEqual({
+      status: 404,
+      hasAlert: true,
+    });
+  });
+
+  it('ignores values it does not know', () => {
+    expect(
+      listQuery(new URLSearchParams('type=nope&alert=nope&before=../x&minDurationMs=abc')),
+    ).toEqual({});
+  });
+});

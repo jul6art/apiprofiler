@@ -1,0 +1,184 @@
+import { readFile } from 'node:fs/promises';
+import { extname, join, normalize, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import type { AlertCode, ProfileQuery, ProfileStorage, ProfileType } from '@apiprofiler/core';
+import { ALERT_CODES, isProfileToken, PROFILE_TYPES, tokenTime } from '@apiprofiler/core';
+
+/** What the UI needs from the server that mounts it. */
+export interface UiContext {
+  readonly storage: ProfileStorage;
+  /** Path of the profiler, `/_profiler` by default. */
+  readonly basePath: string;
+  /** Path below `basePath`, starting with `/`. */
+  readonly subPath: string;
+  /** Editor of the links to source files: `vscode`, `cursor`, `webstorm`… or a template. */
+  readonly ide: string;
+}
+
+/** A request is being written for this long after its token was created, at most. */
+const WRITE_DELAY_MS = 10_000;
+
+const PACKAGE_ROOT = join(fileURLToPath(new URL('.', import.meta.url)), '..', '..');
+const STATIC_ROOTS: Readonly<Record<string, string>> = {
+  'assets/client/': join(PACKAGE_ROOT, 'dist', 'client'),
+  'assets/': join(PACKAGE_ROOT, 'assets'),
+};
+const CONTENT_TYPES: Readonly<Record<string, string>> = {
+  '.js': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.svg': 'image/svg+xml',
+};
+
+const SECURITY_HEADERS: Readonly<Record<string, string>> = {
+  'content-security-policy':
+    "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'",
+  'x-content-type-options': 'nosniff',
+  'referrer-policy': 'no-referrer',
+  'cache-control': 'no-store',
+};
+
+/**
+ * The UI's routes: the pages (list, profile, latest), their static files, and the JSON API the
+ * pages read. Returns nothing for any other path, so that other handlers can answer it.
+ */
+export async function handleUiRequest(
+  request: Request,
+  context: UiContext,
+): Promise<Response | undefined> {
+  if (request.method !== 'GET' && request.method !== 'HEAD') return undefined;
+  const { subPath, basePath, storage } = context;
+  const url = new URL(request.url);
+
+  if (subPath === '/' || subPath === '') return page(context);
+  if (subPath === '/latest') {
+    const [latest] = await storage.list({ limit: 1 });
+    return redirect(latest === undefined ? `${basePath}/` : `${basePath}/${latest.token}`);
+  }
+  if (subPath.startsWith('/assets/')) return asset(subPath.slice(1));
+  if (subPath === '/api/profiles') return json(await storage.list(listQuery(url.searchParams)));
+
+  const api = /^\/api\/profiles\/([0-9a-z]{14})(\/children)?$/.exec(subPath);
+  if (api !== null) {
+    const token = api[1] as string;
+    if (api[2] !== undefined) return json(await storage.list({ parentToken: token, limit: 100 }));
+    const profile = await storage.read(token);
+    if (profile !== undefined) return json(profile);
+    const pending = Date.now() - tokenTime(token) < WRITE_DELAY_MS;
+    return json(
+      { error: pending ? 'This profile is being written.' : 'Profile not found.', pending },
+      404,
+    );
+  }
+
+  const token = subPath.slice(1);
+  if (isProfileToken(token)) return page(context);
+  return undefined;
+}
+
+/** Reads the filters of the list from a query string. */
+export function listQuery(params: URLSearchParams): ProfileQuery {
+  const number = (name: string): number | undefined => {
+    const value = params.get(name);
+    if (value === null || value === '') return undefined;
+    const parsed = Number(value);
+    return Number.isFinite(parsed) ? parsed : undefined;
+  };
+  const text = (name: string): string | undefined => {
+    const value = params.get(name)?.trim();
+    return value === undefined || value === '' ? undefined : value;
+  };
+  const type = text('type');
+  const alert = text('alert');
+  const before = text('before');
+  const status = text('status');
+  const statusClass =
+    status !== undefined && /^[1-5]xx$/.test(status) ? Number(status[0]) * 100 : undefined;
+  const query: Record<string, unknown> = {
+    type:
+      type !== undefined && (PROFILE_TYPES as readonly string[]).includes(type)
+        ? (type as ProfileType)
+        : undefined,
+    method: text('method'),
+    urlContains: text('url'),
+    status: statusClass === undefined ? number('status') : undefined,
+    minStatus: statusClass,
+    maxStatus: statusClass === undefined ? undefined : statusClass + 99,
+    minDurationMs: number('minDurationMs'),
+    hasAlert:
+      alert === undefined
+        ? undefined
+        : alert === 'any'
+          ? true
+          : (ALERT_CODES as readonly string[]).includes(alert)
+            ? (alert as AlertCode)
+            : undefined,
+    ip: text('ip'),
+    since: number('since'),
+    before: before !== undefined && isProfileToken(before) ? before : undefined,
+    limit: number('limit'),
+  };
+  return Object.fromEntries(
+    Object.entries(query).filter(([, value]) => value !== undefined),
+  ) as ProfileQuery;
+}
+
+function page(context: UiContext): Response {
+  const base = escapeAttribute(context.basePath);
+  const html = `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="apiprofiler-base" content="${base}">
+<meta name="apiprofiler-ide" content="${escapeAttribute(context.ide)}">
+<title>apiprofiler</title>
+<link rel="icon" href="${base}/assets/logo.svg" type="image/svg+xml">
+<link rel="stylesheet" href="${base}/assets/app.css">
+<script type="module" src="${base}/assets/client/main.js"></script>
+</head>
+<body>
+<noscript>The profiler needs JavaScript.</noscript>
+</body>
+</html>
+`;
+  return new Response(html, {
+    headers: { ...SECURITY_HEADERS, 'content-type': 'text/html; charset=utf-8' },
+  });
+}
+
+async function asset(path: string): Promise<Response | undefined> {
+  for (const [prefix, root] of Object.entries(STATIC_ROOTS)) {
+    if (!path.startsWith(prefix)) continue;
+    const file = normalize(join(root, path.slice(prefix.length)));
+    const type = CONTENT_TYPES[extname(file)];
+    // Only known file types, and never outside the folder.
+    if (type === undefined || !file.startsWith(root + sep)) return notFound();
+    try {
+      return new Response(await readFile(file), {
+        headers: { ...SECURITY_HEADERS, 'content-type': type },
+      });
+    } catch {
+      return notFound();
+    }
+  }
+  return notFound();
+}
+
+function json(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { ...SECURITY_HEADERS, 'content-type': 'application/json; charset=utf-8' },
+  });
+}
+
+function redirect(location: string): Response {
+  return new Response(null, { status: 302, headers: { ...SECURITY_HEADERS, location } });
+}
+
+function notFound(): Response {
+  return json({ error: 'Not found' }, 404);
+}
+
+function escapeAttribute(value: string): string {
+  return value.replace(/[&"<>]/g, (character) => `&#${character.charCodeAt(0)};`);
+}
