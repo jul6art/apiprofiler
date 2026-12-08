@@ -198,14 +198,20 @@ function blocks(profile: Profile, go: (id: string) => (event: Event) => void): C
       ? 'tone-warn'
       : '';
   return [
-    status === undefined && summary.name === undefined
-      ? null
-      : block(
+    summary.exitCode !== undefined
+      ? block(
           'request',
-          `block-status ${statusTone}`,
-          h('b', {}, status ?? profile.type),
-          summary.handler === undefined ? null : ` @ ${summary.handler}`,
-        ),
+          `block-status ${summary.exitCode === 0 ? 'tone-ok' : 'tone-error'}`,
+          h('b', {}, `exit ${summary.exitCode}`),
+        )
+      : status === undefined && summary.name === undefined
+        ? null
+        : block(
+            'request',
+            `block-status ${statusTone}`,
+            h('b', {}, status ?? profile.type),
+            summary.handler === undefined ? null : ` @ ${summary.handler}`,
+          ),
     block(
       'performance',
       alerts.has('event-loop-blocked') ? 'tone-warn' : '',

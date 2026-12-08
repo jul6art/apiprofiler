@@ -292,7 +292,17 @@ function row(profile: ProfileHeader): HTMLElement {
         if (window.getSelection()?.toString() === '') location.href = link;
       },
     },
-    h('td', {}, h('span', { class: statusClass(summary.status) }, summary.status ?? '–')),
+    h(
+      'td',
+      {},
+      summary.exitCode === undefined
+        ? h('span', { class: statusClass(summary.status) }, summary.status ?? '–')
+        : h(
+            'span',
+            { class: summary.exitCode === 0 ? 'status status-2xx' : 'status status-5xx' },
+            `exit ${summary.exitCode}`,
+          ),
+    ),
     h('td', { class: 'method' }, summary.method ?? ''),
     h(
       'td',
