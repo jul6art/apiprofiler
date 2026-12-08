@@ -78,8 +78,9 @@ rendered from a template and an e-mail.
   - when the request has some: cache calls with their hits and misses (ioredis, node-redis,
     memcached, cache-manager, which NestJS's cache module uses), messages sent (amqplib, kafkajs),
     e-mails (nodemailer, with a preview of the HTML in a sandbox that runs no script and fetches
-    nothing), inputs the framework refused (Fastify's schemas, NestJS pipes), templates rendered
-    (Express's `res.render`, NestJS's `@Render()`, `reply.view()` of `@fastify/view`), GraphQL
+    nothing), inputs the framework refused (Fastify's schemas, NestJS pipes, Hono's validators),
+    templates rendered (Express's `res.render`, NestJS's `@Render()`, `reply.view()` of
+    `@fastify/view`, Hono's `c.render`), GraphQL
     operations and resolvers (GraphQL.js 14 to 17, with an alert for a resolver run once per item
     of a list);
   - events: the lifecycle of the request and, with `watchEvents(emitter)`, the application's own
@@ -140,9 +141,9 @@ rendered from a template and an e-mail.
 
 Next: the spec's v2 (translations, serializer, migrations, Socket.IO, LLM calls, custom collectors).
 
-Not covered yet: the validation and views of Hono (no generic hook), BullMQ (its telemetry is
-opt-in), Mongoose's own spans (its queries are seen through the MongoDB driver), Bun and Deno.
-Oracle is instrumented, without an Oracle database in the test suite.
+Not covered yet: BullMQ (its telemetry is opt-in), Mongoose's own spans (its queries are seen
+through the MongoDB driver), Bun and Deno. Oracle is instrumented, without an Oracle database in the
+test suite.
 
 Options are optional: an `apiprofiler.config.ts` at the root of the project (or `.mjs`, `.json`…),
 or the adapter's call, sets the path, the ignored requests, body capture, redaction, the editor of

@@ -10,13 +10,16 @@ import {
 } from '@apiprofiler/node';
 import type { Context, MiddlewareHandler } from 'hono';
 import { matchedRoutes } from 'hono/route';
+import { describeRefusedInput } from './validation.ts';
+import { watchRender } from './views.ts';
 
 export type { ProfileOfOptions, ProfilerOptions, ResponseLike } from '@apiprofiler/node';
 export { profileOf } from '@apiprofiler/node';
 
 /**
  * The Hono middleware: `app.use(profiler())`, before the routes. It serves the profiler under
- * `/_profiler` and adds the route, the handler, the parameters and the errors to each profile.
+ * `/_profiler` and adds the route, the handler, the parameters, the errors, the views `c.render`
+ * renders and the inputs Hono's validators refuse to each profile.
  * Under `@hono/node-server`, the profile is the Node request's (`c.env.incoming`); a request
  * without one, such as `app.request()` in a test, gets a profile of its own.
  */
@@ -42,9 +45,13 @@ export function profiler(options: ProfilerOptions = {}): MiddlewareHandler {
       }
     }
     const profile = incoming === undefined ? fetched?.profile : profileOfRequest(incoming);
+    if (profile !== undefined) watchRender(runtime, context, profile);
     try {
       await (fetched === undefined ? next() : fetched.run(next));
-      if (profile !== undefined) describeRequest(runtime, context, profile, middleware);
+      if (profile !== undefined) {
+        describeRequest(runtime, context, profile, middleware);
+        await describeRefusedInput(runtime, context, profile);
+      }
     } finally {
       fetched?.finish(context.res);
     }
