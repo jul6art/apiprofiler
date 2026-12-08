@@ -1,7 +1,13 @@
 import { readFile } from 'node:fs/promises';
 import { extname, join, normalize, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { AlertCode, ProfileQuery, ProfileStorage, ProfileType } from '@apiprofiler/core';
+import type {
+  AlertCode,
+  MailsCollector,
+  ProfileQuery,
+  ProfileStorage,
+  ProfileType,
+} from '@apiprofiler/core';
 import {
   ALERT_CODES,
   isProfileToken,
@@ -50,6 +56,19 @@ const SECURITY_HEADERS: Readonly<Record<string, string>> = {
 };
 
 /**
+ * The HTML of an e-mail, in the frame of the mails panel: its own inline styles and inline
+ * pictures, no script, nothing fetched from elsewhere (no tracking pixel), a sandbox of its own.
+ */
+const MAIL_HEADERS: Readonly<Record<string, string>> = {
+  'content-security-policy':
+    "default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'self'; sandbox",
+  'x-content-type-options': 'nosniff',
+  'referrer-policy': 'no-referrer',
+  'cache-control': 'no-store',
+  'content-type': 'text/html; charset=utf-8',
+};
+
+/**
  * The UI's routes: the pages (list, profile, latest), their static files, and the JSON API the
  * pages read. Returns nothing for any other path, so that other handlers can answer it.
  */
@@ -91,6 +110,14 @@ export async function handleUiRequest(
       { error: pending ? 'This profile is being written.' : 'Profile not found.', pending },
       404,
     );
+  }
+
+  const mail = /^\/api\/profiles\/([0-9a-z]{14})\/mails\/(\d{1,4})$/.exec(subPath);
+  if (mail !== null) {
+    const profile = await storage.read(mail[1] as string);
+    const mails = profile?.collectors['mails'] as MailsCollector | undefined;
+    const html = mails?.mails[Number(mail[2])]?.html;
+    return html === undefined ? notFound() : new Response(html, { headers: MAIL_HEADERS });
   }
 
   const token = subPath.slice(1);

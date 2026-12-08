@@ -32,6 +32,11 @@ const PATHS: Readonly<Record<string, readonly string[]>> = {
   routing: ['M12 3v18', 'M5 6h11l3 3-3 3H5z', 'M19 14H8l-3 3 3 3h11z'],
   user: ['M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8z', 'M4 21c0-4 4-6 8-6s8 2 8 6'],
   custom: ['M4 4h7v7H4z', 'M13 4h7v7h-7z', 'M4 13h7v7H4z', 'M13 13h7v7h-7z'],
+  cache: ['M13 2 4 14h8l-1 8 9-12h-8l1-8z'],
+  messages: ['M22 2 11 13', 'M22 2 15 22l-4-9-9-4 20-7z'],
+  mail: ['M3 5h18v14H3z', 'm3 7 9 6 9-6'],
+  validation: ['m9 11 3 3 8-8', 'M20 12v7a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h11'],
+  views: ['M3 4h18v16H3z', 'M3 9h18', 'M9 9v11'],
   copy: [
     'M9 9h11a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H10a1 1 0 0 1-1-1V9z',
     'M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1',

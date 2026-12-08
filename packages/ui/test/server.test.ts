@@ -56,6 +56,25 @@ describe('handleUiRequest', () => {
     }
   });
 
+  it("serves an e-mail's HTML under a CSP of its own: no script, nothing fetched", async () => {
+    const mail = { to: [], cc: [], bcc: [], attachments: [], start: 1, durationMs: 1 };
+    const written = profile({
+      collectors: {
+        mails: { mails: [{ ...mail, html: '<p style="color: red">Hi</p>' }, mail] },
+      },
+    });
+    await storage.write(written);
+    const response = await get(`/api/profiles/${written.token}/mails/0`);
+    expect(response?.status).toBe(200);
+    expect(await response?.text()).toBe('<p style="color: red">Hi</p>');
+    const policy = response?.headers.get('content-security-policy') ?? '';
+    expect(policy).toContain("default-src 'none'");
+    expect(policy).toContain('sandbox');
+    expect(policy).not.toContain('script-src');
+    expect((await get(`/api/profiles/${written.token}/mails/1`))?.status).toBe(404);
+    expect((await get(`/api/profiles/${written.token}/mails/2`))?.status).toBe(404);
+  });
+
   it('redirects /latest to the newest profile, or to the list', async () => {
     expect((await get('/latest'))?.headers.get('location')).toBe('/_profiler/');
     await storage.write(profile());

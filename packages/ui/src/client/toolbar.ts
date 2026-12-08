@@ -216,6 +216,15 @@ function blocks(header: ProfileHeader): Child {
           h('b', {}, String(counts.httpCalls)),
           ' outgoing',
         ),
+    counts.cacheCalls > 0
+      ? link('cache', '', icon('cache', 14), h('b', {}, String(counts.cacheCalls)), ' cache')
+      : null,
+    counts.messages > 0
+      ? link('messages', '', icon('messages', 14), h('b', {}, String(counts.messages)), ' sent')
+      : null,
+    counts.mails > 0
+      ? link('mails', '', icon('mail', 14), h('b', {}, String(counts.mails)), ' e-mails')
+      : null,
     summary.user === undefined
       ? null
       : link('security', '', icon('user', 14), h('b', {}, summary.user)),

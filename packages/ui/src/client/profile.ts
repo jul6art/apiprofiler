@@ -241,6 +241,37 @@ function blocks(profile: Profile, go: (id: string) => (event: Event) => void): C
           h('b', {}, String(counts.httpCalls)),
           ` in ${duration(counts.httpCallTimeMs)}`,
         ),
+    // Profiles written before these counters have none: `> 0` reads them as zero.
+    counts.cacheCalls > 0
+      ? block(
+          'cache',
+          '',
+          icon('cache', 15),
+          h('b', {}, String(counts.cacheCalls)),
+          counts.cacheCalls === 1 ? ' cache call' : ' cache calls',
+        )
+      : null,
+    counts.messages > 0
+      ? block(
+          'messages',
+          '',
+          icon('messages', 15),
+          h('b', {}, String(counts.messages)),
+          counts.messages === 1 ? ' message' : ' messages',
+        )
+      : null,
+    counts.mails > 0
+      ? block(
+          'mails',
+          '',
+          icon('mail', 15),
+          h('b', {}, String(counts.mails)),
+          counts.mails === 1 ? ' e-mail' : ' e-mails',
+        )
+      : null,
+    profile.collectors['validation'] === undefined
+      ? null
+      : block('validation', 'tone-warn', icon('validation', 15), h('b', {}, 'invalid input')),
     counts.exceptions === 0
       ? null
       : block(

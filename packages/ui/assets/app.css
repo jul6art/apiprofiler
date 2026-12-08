@@ -1496,3 +1496,26 @@ table {
 .routes tr.is-matched > td:first-child {
   box-shadow: inset 3px 0 0 var(--accent);
 }
+
+/* E-mails: the HTML of a message in a frame of its own, on white as a mail client shows it. */
+.mail-frame {
+  width: 100%;
+  height: 420px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #ffffff;
+  resize: vertical;
+}
+.attachments {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.data td .tag {
+  margin: 1px 4px 1px 0;
+}
+.card > .table-box {
+  border: 0;
+  border-radius: 0;
+  margin: 0;
+}

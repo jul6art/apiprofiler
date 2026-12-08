@@ -1,4 +1,5 @@
 import type {
+  CacheCollector,
   CapturedBody,
   CodeLocation,
   ConfigCollector,
@@ -10,12 +11,17 @@ import type {
   HttpClientCollector,
   LogEntry,
   LogsCollector,
+  MailRecord,
+  MailsCollector,
+  MessagesCollector,
   PerformanceCollector,
   Profile,
   QueryRecord,
   RequestCollector,
   RoutingCollector,
   SecurityCollector,
+  ValidationCollector,
+  ViewsCollector,
 } from '@apiprofiler/core';
 import { BASE } from './api.ts';
 import { codeBlock } from './code.ts';
@@ -60,6 +66,11 @@ const BUILT_IN = new Set([
   'config',
   'routing',
   'security',
+  'cache',
+  'messages',
+  'mails',
+  'validation',
+  'views',
 ]);
 
 /** The panels of a profile, in the order of the Symfony profiler, then the custom ones. */
@@ -75,6 +86,11 @@ export function panelsOf(profile: Profile): Panel[] {
   const config = collectors['config'] as ConfigCollector | undefined;
   const routing = collectors['routing'] as RoutingCollector | undefined;
   const security = collectors['security'] as SecurityCollector | undefined;
+  const cache = collectors['cache'] as CacheCollector | undefined;
+  const messages = collectors['messages'] as MessagesCollector | undefined;
+  const mails = collectors['mails'] as MailsCollector | undefined;
+  const validation = collectors['validation'] as ValidationCollector | undefined;
+  const views = collectors['views'] as ViewsCollector | undefined;
   const counts = profile.summary.counts;
   const errors = exception?.errors ?? [];
   const entries = logs?.entries ?? [];
@@ -150,6 +166,81 @@ export function panelsOf(profile: Profile): Panel[] {
           ? none('No outgoing call.')
           : httpPanel(httpClient),
     },
+    // Written only when they have something: an application without a cache store, a broker,
+    // e-mails or templates does not see their panels.
+    ...(cache === undefined
+      ? []
+      : [
+          {
+            id: 'cache',
+            title: 'Cache',
+            icon: 'cache',
+            badge: String(cache.calls.length + (cache.dropped ?? 0)),
+            ...(cache.calls.some((call) => call.error !== undefined)
+              ? { badgeClass: 'count-error' }
+              : {}),
+            empty: false,
+            render: () => cachePanel(cache),
+          },
+        ]),
+    ...(messages === undefined
+      ? []
+      : [
+          {
+            id: 'messages',
+            title: 'Messages',
+            icon: 'messages',
+            badge: String(messages.messages.length + (messages.dropped ?? 0)),
+            ...(messages.messages.some((message) => message.error !== undefined)
+              ? { badgeClass: 'count-error' }
+              : {}),
+            empty: false,
+            render: () => messagesPanel(messages),
+          },
+        ]),
+    ...(mails === undefined
+      ? []
+      : [
+          {
+            id: 'mails',
+            title: 'E-mails',
+            icon: 'mail',
+            badge: String(mails.mails.length + (mails.dropped ?? 0)),
+            ...(mails.mails.some((mail) => mail.error !== undefined)
+              ? { badgeClass: 'count-error' }
+              : {}),
+            empty: false,
+            render: () => mailsPanel(profile, mails),
+          },
+        ]),
+    ...(validation === undefined
+      ? []
+      : [
+          {
+            id: 'validation',
+            title: 'Validation',
+            icon: 'validation',
+            badge: String(validation.failures.reduce((sum, item) => sum + item.errors.length, 0)),
+            badgeClass: 'count-warn',
+            empty: false,
+            render: () => validationPanel(validation),
+          },
+        ]),
+    ...(views === undefined
+      ? []
+      : [
+          {
+            id: 'views',
+            title: 'Views',
+            icon: 'views',
+            badge: String(views.renders.length + (views.dropped ?? 0)),
+            ...(views.renders.some((render) => render.error !== undefined)
+              ? { badgeClass: 'count-error' }
+              : {}),
+            empty: false,
+            render: () => viewsPanel(views),
+          },
+        ]),
     {
       id: 'debug',
       title: 'Debug',
@@ -682,7 +773,7 @@ function kpi(value: string, label: string, tone = ''): HTMLElement {
   );
 }
 
-function httpPanel(httpClient: HttpClientCollector): Child {
+function dataTable(columns: readonly string[], rows: readonly HTMLElement[]): HTMLElement {
   return h(
     'div',
     { class: 'table-box' },
@@ -695,41 +786,261 @@ function httpPanel(httpClient: HttpClientCollector): Child {
         h(
           'tr',
           {},
-          ['Time', 'Method', 'URL', 'Status', 'Duration', 'Profile'].map((column) =>
-            h('th', {}, column),
-          ),
+          columns.map((column) => h('th', {}, column)),
         ),
       ),
+      h('tbody', {}, rows),
+    ),
+  );
+}
+
+function dropped(count: number | undefined, one: string, many?: string): Child {
+  return count === undefined
+    ? null
+    : h('p', { class: 'warn-text' }, `${plural(count, one, many)} left out.`);
+}
+
+function httpPanel(httpClient: HttpClientCollector): Child {
+  return dataTable(
+    ['Time', 'Method', 'URL', 'Status', 'Duration', 'Profile'],
+    httpClient.calls.map((call) =>
       h(
-        'tbody',
+        'tr',
         {},
-        httpClient.calls.map((call) =>
+        h('td', {}, at(call.start)),
+        h('td', { class: 'method' }, call.method),
+        h('td', {}, chip(call.url, 'Copy the URL')),
+        h(
+          'td',
+          {},
+          call.error === undefined
+            ? h('span', { class: statusClass(call.status) }, call.status ?? '–')
+            : h('span', { class: 'error-text' }, call.error),
+        ),
+        h('td', { class: 'num' }, duration(call.durationMs)),
+        h(
+          'td',
+          {},
+          call.profileToken === undefined
+            ? ''
+            : h('a', { href: `${BASE}/${call.profileToken}` }, call.profileToken),
+        ),
+      ),
+    ),
+  );
+}
+
+function cachePanel(cache: CacheCollector): Child {
+  const total = cache.calls.reduce((sum, call) => sum + call.durationMs, 0);
+  const errors = cache.calls.filter((call) => call.error !== undefined).length;
+  return [
+    h(
+      'div',
+      { class: 'kpis' },
+      kpi(String(cache.calls.length), 'Calls'),
+      kpi(duration(total), 'Time'),
+      kpi(String(errors), 'Errors', errors > 0 ? 'warn' : ''),
+    ),
+    dropped(cache.dropped, 'call'),
+    dataTable(
+      ['Time', 'Store', 'Command', 'Duration'],
+      cache.calls.map((call) =>
+        h(
+          'tr',
+          {},
+          h('td', {}, at(call.start)),
+          h('td', {}, h('span', { class: 'tag' }, call.system)),
+          h(
+            'td',
+            {},
+            chip(call.statement ?? call.operation, 'Copy the command'),
+            ' ',
+            origin(call.origin),
+            call.error === undefined ? null : h('div', { class: 'error-text' }, call.error),
+          ),
+          h('td', { class: 'num' }, duration(call.durationMs)),
+        ),
+      ),
+    ),
+    h('p', { class: 'hint' }, 'The values a command writes are not kept, only its keys.'),
+  ];
+}
+
+function messagesPanel(messages: MessagesCollector): Child {
+  return [
+    dropped(messages.dropped, 'message'),
+    dataTable(
+      ['Time', 'Broker', 'Operation', 'Destination', 'Duration'],
+      messages.messages.map((message) =>
+        h(
+          'tr',
+          {},
+          h('td', {}, at(message.start)),
+          h('td', {}, h('span', { class: 'tag' }, message.system)),
+          h('td', {}, message.operation),
+          h(
+            'td',
+            {},
+            message.destination === undefined
+              ? '–'
+              : chip(message.destination, 'Copy the destination'),
+            message.error === undefined ? null : h('div', { class: 'error-text' }, message.error),
+          ),
+          h('td', { class: 'num' }, duration(message.durationMs)),
+        ),
+      ),
+    ),
+  ];
+}
+
+function mailsPanel(profile: Profile, mails: MailsCollector): Child {
+  return [
+    dropped(mails.dropped, 'e-mail'),
+    mails.mails.map((mail, index) => mailCard(profile, mail, index)),
+  ];
+}
+
+function mailCard(profile: Profile, mail: MailRecord, index: number): HTMLElement {
+  const subject = mail.subject ?? '(no subject)';
+  const addresses = (list: readonly string[]): string =>
+    list.length === 0 ? '–' : list.join(', ');
+  const variants = [
+    ...(mail.html === undefined
+      ? []
+      : [{ label: 'HTML', code: mail.html, language: 'text' as const }]),
+    ...(mail.text === undefined
+      ? []
+      : [{ label: 'Text', code: mail.text, language: 'text' as const }]),
+  ];
+  return h(
+    'article',
+    { class: 'card mail' },
+    h(
+      'div',
+      { class: 'card-head' },
+      h('b', {}, subject),
+      at(mail.start),
+      h('span', { class: 'muted' }, duration(mail.durationMs)),
+      mail.error === undefined ? null : h('span', { class: 'error-text' }, mail.error),
+    ),
+    h(
+      'div',
+      { class: 'card-body' },
+      keyValues(
+        [
+          ['From', mail.from ?? '–'],
+          ['To', addresses(mail.to)],
+          ...(mail.cc.length === 0 ? [] : [['Cc', addresses(mail.cc)] as const]),
+          ...(mail.bcc.length === 0 ? [] : [['Bcc', addresses(mail.bcc)] as const]),
+          ...(mail.messageId === undefined ? [] : [['Message-ID', mail.messageId] as const]),
+        ],
+        true,
+      ),
+      mail.attachments.length === 0
+        ? null
+        : h(
+            'div',
+            { class: 'attachments' },
+            mail.attachments.map((attachment) =>
+              h(
+                'span',
+                { class: 'tag' },
+                attachment.contentType === undefined
+                  ? attachment.filename
+                  : `${attachment.filename} · ${attachment.contentType}`,
+              ),
+            ),
+          ),
+      // The HTML comes from its own address, under a CSP without scripts and a sandbox.
+      mail.html === undefined
+        ? null
+        : h('iframe', {
+            class: 'mail-frame',
+            src: `${BASE}/api/profiles/${profile.token}/mails/${index}`,
+            sandbox: '',
+            referrerpolicy: 'no-referrer',
+            loading: 'lazy',
+            title: `Preview of ${subject}`,
+          }),
+      variants.length === 0
+        ? null
+        : codeBlock({ title: 'Message', variants, copyLabel: 'Copy the body' }),
+    ),
+  );
+}
+
+function validationPanel(validation: ValidationCollector): Child {
+  return validation.failures.map((failure) =>
+    h(
+      'article',
+      { class: 'card' },
+      h(
+        'div',
+        { class: 'card-head' },
+        h('b', {}, `Refused by ${failure.source}`),
+        failure.location === undefined ? null : h('span', { class: 'tag' }, failure.location),
+        at(failure.start),
+      ),
+      dataTable(
+        ['Path', 'Message', 'Rule'],
+        failure.errors.map((error) =>
           h(
             'tr',
             {},
-            h('td', {}, at(call.start)),
-            h('td', { class: 'method' }, call.method),
-            h('td', {}, chip(call.url, 'Copy the URL')),
-            h(
-              'td',
-              {},
-              call.error === undefined
-                ? h('span', { class: statusClass(call.status) }, call.status ?? '–')
-                : h('span', { class: 'error-text' }, call.error),
-            ),
-            h('td', { class: 'num' }, duration(call.durationMs)),
-            h(
-              'td',
-              {},
-              call.profileToken === undefined
-                ? ''
-                : h('a', { href: `${BASE}/${call.profileToken}` }, call.profileToken),
-            ),
+            h('td', {}, error.path === undefined ? '–' : h('code', {}, error.path)),
+            h('td', {}, error.message),
+            h('td', {}, error.keyword ?? '–'),
           ),
         ),
       ),
     ),
   );
+}
+
+function viewsPanel(views: ViewsCollector): Child {
+  const total = views.renders.reduce((sum, render) => sum + (render.durationMs ?? 0), 0);
+  return [
+    h(
+      'div',
+      { class: 'kpis' },
+      kpi(String(views.renders.length), 'Templates'),
+      kpi(duration(total), 'Rendering time'),
+    ),
+    dropped(views.dropped, 'template'),
+    dataTable(
+      ['Time', 'Template', 'Data', 'Duration'],
+      views.renders.map((render) =>
+        h(
+          'tr',
+          {},
+          h('td', {}, at(render.start)),
+          h(
+            'td',
+            {},
+            chip(render.template, 'Copy the template name'),
+            render.error === undefined ? null : h('div', { class: 'error-text' }, render.error),
+          ),
+          h(
+            'td',
+            {},
+            render.keys.length === 0
+              ? '–'
+              : render.keys.map((key) => h('span', { class: 'tag' }, key)),
+          ),
+          h(
+            'td',
+            { class: 'num' },
+            render.durationMs === undefined ? '–' : duration(render.durationMs),
+          ),
+        ),
+      ),
+    ),
+    h(
+      'p',
+      { class: 'hint' },
+      'The names of the data given to each template; the values are not kept.',
+    ),
+  ];
 }
 
 function routingPanel(routing: RoutingCollector): Child {
