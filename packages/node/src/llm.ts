@@ -79,12 +79,12 @@ function start(
   const href = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
   const url = URL.canParse(href) ? new URL(href) : undefined;
   if (url === undefined) return undefined;
-  const headers = new Headers(init?.headers ?? request?.headers);
-  const target = llmTarget(
-    init?.method ?? request?.method ?? 'GET',
-    url,
-    (name) => headers.get(name) ?? undefined,
-  );
+  // The headers are read only when the URL needs them (Anthropic's API elsewhere than its host).
+  let headers: Headers | undefined;
+  const target = llmTarget(init?.method ?? request?.method ?? 'GET', url, (name) => {
+    headers ??= new Headers(init?.headers ?? request?.headers);
+    return headers.get(name) ?? undefined;
+  });
   if (target === undefined) return undefined;
   const text = bodyText(init?.body);
   let body: unknown;
