@@ -16,6 +16,7 @@ import { KafkaJsInstrumentation } from '@opentelemetry/instrumentation-kafkajs';
 import { KnexInstrumentation } from '@opentelemetry/instrumentation-knex';
 import { MemcachedInstrumentation } from '@opentelemetry/instrumentation-memcached';
 import { MongoDBInstrumentation } from '@opentelemetry/instrumentation-mongodb';
+import { MongooseInstrumentation } from '@opentelemetry/instrumentation-mongoose';
 import { MySQL2Instrumentation } from '@opentelemetry/instrumentation-mysql2';
 import { NestInstrumentation } from '@opentelemetry/instrumentation-nestjs-core';
 import { OracleInstrumentation } from '@opentelemetry/instrumentation-oracledb';
@@ -118,6 +119,7 @@ function instrumentations(runtime: Runtime): Instrumentation[] {
       new OracleInstrumentation(),
       // ORMs over a driver: their spans wrap the driver's, which the database panel keeps.
       new KnexInstrumentation(),
+      mongooseInstrumentation(),
       // Prisma 6 runs its queries in its engine, seen only here; Prisma 7 goes through a driver.
       new PrismaInstrumentation() as unknown as Instrumentation,
     ]),
@@ -230,4 +232,28 @@ function markCacheHit(span: Span, command: string, _args: unknown, response: unk
     response === undefined ||
     (typeof response === 'object' && Object.keys(response).length === 0);
   span.setAttribute(CACHE_HIT_ATTRIBUTE, !empty);
+}
+
+/**
+ * Mongoose's instrumentation calls the driver outside the span it opens, which leaves the driver's
+ * span beside it rather than inside: the same query would be listed twice. Its response handler,
+ * through which every operation goes, runs here inside that span. Without the handler (another
+ * version), the spans stay as they are.
+ */
+function mongooseInstrumentation(): Instrumentation {
+  const instrumentation = new MongooseInstrumentation();
+  const internals = instrumentation as unknown as Record<string, unknown>;
+  const handle = internals['_handleResponse'];
+  if (typeof handle === 'function') {
+    internals['_handleResponse'] = function handleResponse(
+      this: unknown,
+      span: Span,
+      ...rest: unknown[]
+    ): unknown {
+      return context.with(trace.setSpan(context.active(), span), () =>
+        (handle as (...args: unknown[]) => unknown).call(this, span, ...rest),
+      );
+    };
+  }
+  return instrumentation;
 }

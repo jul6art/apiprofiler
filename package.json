@@ -54,6 +54,7 @@
     "ioredis": "5.8.2",
     "knex": "^3.3.0",
     "memcached": "^2.2.2",
+    "mongoose": "9.13.3",
     "nodemailer": "7.0.12",
     "passport": "0.7.0",
     "pg": "8.23.1",

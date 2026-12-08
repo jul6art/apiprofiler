@@ -144,8 +144,7 @@ rendered from a template and an e-mail.
 
 Next: the spec's v2 (translations, serializer, migrations, Socket.IO, LLM calls, custom collectors).
 
-Not covered yet: Mongoose's own spans (its queries are seen through the MongoDB driver), Bun and
-Deno. Oracle is instrumented, without an Oracle database in the test suite.
+Not covered yet: Bun and Deno. Oracle is instrumented, without an Oracle database in the test suite.
 
 Options are optional: an `apiprofiler.config.ts` at the root of the project (or `.mjs`, `.json`…),
 or the adapter's call, sets the path, the ignored requests, body capture, redaction, the editor of

@@ -54,6 +54,7 @@
     "@opentelemetry/instrumentation-knex": "^0.70.1",
     "@opentelemetry/instrumentation-memcached": "^0.69.1",
     "@opentelemetry/instrumentation-mongodb": "^0.79.1",
+    "@opentelemetry/instrumentation-mongoose": "^0.72.1",
     "@opentelemetry/instrumentation-mysql2": "^0.72.1",
     "@opentelemetry/instrumentation-nestjs-core": "^0.73.1",
     "@opentelemetry/instrumentation-oracledb": "^0.51.1",
