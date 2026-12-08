@@ -23,8 +23,9 @@ UI; coding agents read the same profiles through an MCP server.
 
 ## Status
 
-**0.1.0, the first release.** At the root of a project on Express, Fastify, NestJS, Hono or plain
-`node:http`:
+**0.1.1 on npm; 1.0 on `master`, not released yet.** 1.0 brings the rest of the Symfony
+WebProfiler's panels, `profileOf()` for tests and the MCP action tools. At the root of a project on
+Express, Fastify, NestJS, Hono or plain `node:http`:
 
 ```shell
 npm init @apiprofiler
@@ -65,21 +66,26 @@ rendered from a template and an e-mail.
   X-Debug-Token-Link: http://localhost:3000/_profiler/mxejm76u4x7b9c
   ```
 
-- **Panels:** request and response, timeline (with the middlewares, hooks and guards of Express,
-  Fastify and NestJS), exceptions, logs (console, pino, winston, bunyan), outgoing HTTP, database
-  (PostgreSQL, MySQL, MongoDB and Oracle drivers, with Knex, Prisma, TypeORM, Sequelize, Drizzle or
-  Mongoose over them, each query listed once; with N+1, duplicate and slow query detection), `dump()`, routing (the matched route and the whole
-  table), security (the user and their roles) and configuration. Then, when the request has some:
-  cache calls with their hits and misses (Redis through ioredis or node-redis, memcached,
-  cache-manager, which NestJS's cache module uses), messages sent (RabbitMQ through amqplib, Kafka
-  through kafkajs), e-mails (nodemailer, with a preview of the HTML in a sandbox that runs no script
-  and fetches nothing), inputs the framework refused (Fastify's schemas, NestJS pipes), templates
-  rendered (Express's `res.render`, NestJS's `@Render()`, `reply.view()` of `@fastify/view`), and GraphQL operations and resolvers
-  (GraphQL.js 14 to 17), with an alert for a resolver run once per item of a list. The Events panel
-  lists the lifecycle of the request (middlewares, hooks, guards) and, with
-  `watchEvents(emitter)`, the application's own events. Every piece of code has its Copy button:
-  queries with their values, the request as cURL, logs, stacks, and an error as Markdown for an
-  agent.
+- **Panels:** those of the Symfony WebProfiler, for JavaScript backends:
+  - request and response, timeline (with the middlewares, hooks and guards of Express, Fastify and
+    NestJS), exceptions, logs (console, pino, winston, bunyan);
+  - database: PostgreSQL, MySQL, MongoDB and Oracle drivers, with Knex, Prisma, TypeORM, Sequelize,
+    Drizzle or Mongoose over them, each query listed once, and N+1, duplicate and slow query
+    detection;
+  - outgoing HTTP, `dump()`, routing (the matched route and the whole table), security (the user and
+    their roles), configuration;
+  - when the request has some: cache calls with their hits and misses (ioredis, node-redis,
+    memcached, cache-manager, which NestJS's cache module uses), messages sent (amqplib, kafkajs),
+    e-mails (nodemailer, with a preview of the HTML in a sandbox that runs no script and fetches
+    nothing), inputs the framework refused (Fastify's schemas, NestJS pipes), templates rendered
+    (Express's `res.render`, NestJS's `@Render()`, `reply.view()` of `@fastify/view`), GraphQL
+    operations and resolvers (GraphQL.js 14 to 17, with an alert for a resolver run once per item
+    of a list);
+  - events: the lifecycle of the request and, with `watchEvents(emitter)`, the application's own
+    events.
+
+  Every piece of code has its Copy button: queries with their values, the request as cURL, logs,
+  stacks, and an error as Markdown for an agent.
 - **Toolbar:** with an adapter, HTML pages get a bar at the bottom with the figures of their profile
   and the fetch and XHR calls they make, each linked to its own profile; a page reached through a
   redirect links to the redirect's profile. A frontend served by Vite gets the same bar, listing its
@@ -131,7 +137,7 @@ rendered from a template and an e-mail.
 | `@apiprofiler/create`                                  | `npm init @apiprofiler`                                                     | built  |
 | `@apiprofiler/vite`                                    | Toolbar for frontends served by Vite                                        | built  |
 
-Next: the first release on npm.
+Next: 1.0 on npm, then the spec's v2 (translations, serializer, migrations, Socket.IO, LLM calls, custom collectors).
 
 Options are optional: an `apiprofiler.config.ts` at the root of the project (or `.mjs`, `.json`…),
 or the adapter's call, sets the path, the ignored requests, body capture, redaction, the editor of
