@@ -198,6 +198,15 @@ export interface ConfigCollector {
   readonly mode: readonly string[];
 }
 
+/** The user a request was made as. */
+export interface SecurityCollector {
+  /** A short name: the user's username, email, name or id. */
+  readonly label: string;
+  readonly roles: readonly string[];
+  /** The user object, serialized and redacted. */
+  readonly user: SerializedValue;
+}
+
 /** A route of the application's table. */
 export interface RouteEntry {
   readonly method: string;
@@ -229,6 +238,7 @@ export interface BuiltInCollectors {
   readonly dump?: DumpCollector;
   readonly config?: ConfigCollector;
   readonly routing?: RoutingCollector;
+  readonly security?: SecurityCollector;
 }
 
 /** Names of the built-in panels, in display order. */
@@ -242,4 +252,5 @@ export const BUILT_IN_PANELS: readonly (keyof BuiltInCollectors)[] = [
   'dump',
   'config',
   'routing',
+  'security',
 ];

@@ -19,6 +19,7 @@ import type {
   RequestCollector,
   RouteEntry,
   RoutingCollector,
+  SecurityCollector,
 } from './collectors.ts';
 import type { Thresholds } from './diagnose.ts';
 import { alertCodes, DEFAULT_THRESHOLDS, diagnose } from './diagnose.ts';
@@ -371,6 +372,7 @@ export class ActiveProfile {
   routes: readonly RouteEntry[] | undefined;
   /** Exit code of a command profile. */
   exitCode: number | undefined;
+  #security: SecurityCollector | undefined;
 
   readonly #recorder: Recorder;
   #state: State = 'open';
@@ -457,6 +459,37 @@ export class ActiveProfile {
         headers: this.#recorder.redactor.redactHeaders(input.headers),
         ...(captured === undefined ? {} : { body: captured }),
         ...(input.aborted === true ? { aborted: true } : {}),
+      };
+    });
+  }
+
+  /** The user the request was made as: a short label, the roles, the object redacted. */
+  setUser(user: unknown): void {
+    this.#record(() => {
+      if (user === undefined || user === null || user === false) return;
+      const fields = typeof user === 'object' ? (user as Record<string, unknown>) : {};
+      const named = ['username', 'email', 'name', 'login', 'sub', 'id']
+        .map((key) => fields[key])
+        .find((value) => typeof value === 'string' || typeof value === 'number');
+      const label = String(named ?? (typeof user === 'object' ? 'user' : user)).slice(0, 120);
+      const rawRoles =
+        fields['roles'] ?? fields['role'] ?? fields['scope'] ?? fields['permissions'];
+      const roles = (
+        Array.isArray(rawRoles)
+          ? rawRoles
+          : typeof rawRoles === 'string'
+            ? rawRoles.split(/[\s,]+/)
+            : []
+      )
+        .filter((role): role is string => typeof role === 'string' && role !== '')
+        .slice(0, 50);
+      this.#security = {
+        label,
+        roles,
+        user: serialize(user, {
+          isSensitiveKey: this.#recorder.redactor.isSensitiveKey,
+          maxDepth: 4,
+        }),
       };
     });
   }
@@ -712,6 +745,7 @@ export class ActiveProfile {
       collectors['config'] =
         this.framework === undefined ? config : { ...config, framework: this.framework };
     }
+    if (this.#security !== undefined) collectors['security'] = this.#security;
     if (this.routes !== undefined && this.routes.length > 0) {
       const routing: RoutingCollector = {
         ...(this.route === undefined ? {} : { route: this.route }),
@@ -773,6 +807,7 @@ export class ActiveProfile {
         ...(request?.ip === undefined ? {} : { ip: request.ip }),
         ...(this.name === undefined ? {} : { name: this.name }),
         ...(this.exitCode === undefined ? {} : { exitCode: this.exitCode }),
+        ...(this.#security === undefined ? {} : { user: this.#security.label }),
         counts,
         alerts: alertCodes(alerts),
         ...(incomplete ? { incomplete: true } : {}),

@@ -85,6 +85,8 @@ export interface ProfileSummary {
   readonly name?: string;
   /** Exit code of a command. */
   readonly exitCode?: number;
+  /** The user the request was made as, in short. */
+  readonly user?: string;
   readonly counts: ProfileCounts;
   readonly alerts: readonly AlertCode[];
   /** Data was left out of this profile; its `incomplete` alert says what. */

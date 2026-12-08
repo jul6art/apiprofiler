@@ -24,6 +24,7 @@ export type {
   RequestCollector,
   RouteEntry,
   RoutingCollector,
+  SecurityCollector,
   StackFrame,
 } from './collectors.ts';
 export { BUILT_IN_PANELS } from './collectors.ts';
