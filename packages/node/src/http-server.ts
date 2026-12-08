@@ -4,6 +4,7 @@ import type { TLSSocket } from 'node:tls';
 import type { ActiveProfile, BodyInput } from '@apiprofiler/core';
 import { isTextContentType } from '@apiprofiler/core';
 import { isIgnored, pathOf } from './options.ts';
+import { clientOf } from './redirects.ts';
 import type { Runtime } from './runtime.ts';
 import { ensureLocalServer } from './server.ts';
 
@@ -89,6 +90,9 @@ function openRequestProfile(
     httpVersion: request.httpVersion,
     ...(request.socket.remoteAddress === undefined ? {} : { ip: request.socket.remoteAddress }),
   });
+  const client = clientOf(request);
+  const redirectedFrom = runtime.redirects.take(client, request.url ?? '/');
+  if (redirectedFrom !== undefined) profile.redirectedFrom = redirectedFrom;
 
   if (runtime.mounted && runtime.options.toolbar)
     injectToolbar(response, runtime.options.path, profile.token);
@@ -124,6 +128,15 @@ function openRequestProfile(
         responseBody.result(typeof contentType === 'string' ? contentType : undefined),
         captureBodies,
       );
+      const location = response.getHeader('location');
+      if (response.statusCode >= 300 && response.statusCode < 400 && typeof location === 'string')
+        runtime.redirects.note(
+          client,
+          profile.token,
+          request.url ?? '/',
+          request.headers.host,
+          location,
+        );
       if (!runtime.modes.has('opentelemetry')) {
         // Without the preload there is no server span: the request itself is the timeline.
         profile.addSpan({

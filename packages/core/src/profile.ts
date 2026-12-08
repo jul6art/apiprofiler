@@ -90,6 +90,8 @@ export interface ProfileSummary {
   readonly exitCode?: number;
   /** The user the request was made as, in short. */
   readonly user?: string;
+  /** The profile of the redirect that sent the client to this request. */
+  readonly redirectedFrom?: string;
   readonly counts: ProfileCounts;
   readonly alerts: readonly AlertCode[];
   /** Data was left out of this profile; its `incomplete` alert says what. */

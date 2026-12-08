@@ -19,6 +19,7 @@ import { watchHttpServer } from './http-server.ts';
 import type { ProfilerOptions, ResolvedOptions } from './options.ts';
 import { resolveOptions } from './options.ts';
 import { watchProcess } from './process.ts';
+import { Redirects } from './redirects.ts';
 import { stopLocalServer } from './server.ts';
 
 const RUNTIME = Symbol.for('apiprofiler.runtime');
@@ -48,6 +49,8 @@ export class Runtime {
   recorder: Recorder;
   readonly context: AsyncLocalStorage<ActiveProfile> = new AsyncLocalStorage<ActiveProfile>();
   readonly modes: Set<Mode> = new Set<Mode>(['generic']);
+  /** The redirects answered in the last seconds, for the requests that follow them. */
+  readonly redirects: Redirects = new Redirects();
   readonly projectRoot: string;
   /** An adapter serves the UI under `options.path` in the application. */
   mounted = false;

@@ -317,10 +317,20 @@ function logCount(profile: Profile): number {
 }
 
 function relations(profile: Profile, children: readonly ProfileHeader[]): Child {
-  if (profile.parentToken === null && children.length === 0) return null;
+  const redirectedFrom = profile.summary.redirectedFrom;
+  if (profile.parentToken === null && children.length === 0 && redirectedFrom === undefined)
+    return null;
   return h(
     'div',
     { class: 'relations' },
+    redirectedFrom === undefined
+      ? null
+      : h(
+          'a',
+          { href: `${BASE}/${redirectedFrom}`, title: `Profile ${redirectedFrom}` },
+          icon('redirect', 14),
+          'Redirected from the previous request',
+        ),
     profile.parentToken === null
       ? null
       : h('a', { href: `${BASE}/${profile.parentToken}` }, icon('up', 14), 'Parent profile'),

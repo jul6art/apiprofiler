@@ -56,6 +56,7 @@ const PATHS: Readonly<Record<string, readonly string[]>> = {
   ],
   search: ['M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14z', 'm20 20-3.5-3.5'],
   up: ['M12 19V5', 'm5 12 7-7 7 7'],
+  redirect: ['M9 14 4 9l5-5', 'M4 9h11a5 5 0 0 1 0 10h-3'],
   keyboard: ['M3 6h18v12H3z', 'M7 10h.01', 'M11 10h.01', 'M15 10h.01', 'M8 14h8'],
 };
 

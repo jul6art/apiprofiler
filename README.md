@@ -76,8 +76,9 @@ rendered from a template and an e-mail.
   queries with their values, the request as cURL, logs, stacks, and an error as Markdown for an
   agent.
 - **Toolbar:** with an adapter, HTML pages get a bar at the bottom with the figures of their profile
-  and the fetch and XHR calls they make, each linked to its own profile. A frontend served by Vite
-  gets the same bar, listing its calls to the API, with `@apiprofiler/vite`.
+  and the fetch and XHR calls they make, each linked to its own profile; a page reached through a
+  redirect links to the redirect's profile. A frontend served by Vite gets the same bar, listing its
+  calls to the API, with `@apiprofiler/vite`.
 - **Commands:** `npx apiprofiler run -- node scripts/migrate.js` profiles a script, a migration or a
   job as a whole, with its exit code.
 - **In tests:** `profileOf(response)` waits for the profile of a response, for assertions on its

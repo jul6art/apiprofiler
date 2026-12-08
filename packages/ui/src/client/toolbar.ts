@@ -168,6 +168,20 @@ function blocks(header: ProfileHeader): Child {
   const alerts = new Set(summary.alerts);
   const status = summary.status ?? 0;
   return [
+    summary.redirectedFrom === undefined
+      ? null
+      : h(
+          'a',
+          {
+            class: 'block',
+            href: `${base}/${summary.redirectedFrom}`,
+            title: 'The profile of the redirect that led here',
+            target: '_blank',
+            rel: 'noopener',
+          },
+          icon('redirect', 14),
+          'redirect',
+        ),
     link(
       'request',
       `status ${status >= 500 ? 'tone-error' : status >= 400 ? 'tone-warn' : 'tone-ok'}`,

@@ -439,6 +439,8 @@ export class ActiveProfile {
   readonly startTime: number;
   traceId: string | null;
   parentToken: string | null;
+  /** The profile of the redirect that sent the client to this request. */
+  redirectedFrom: string | undefined;
   name: string | undefined;
   route: string | undefined;
   handler: string | undefined;
@@ -998,6 +1000,7 @@ export class ActiveProfile {
         ...(this.name === undefined ? {} : { name: this.name }),
         ...(this.exitCode === undefined ? {} : { exitCode: this.exitCode }),
         ...(this.#security === undefined ? {} : { user: this.#security.label }),
+        ...(this.redirectedFrom === undefined ? {} : { redirectedFrom: this.redirectedFrom }),
         counts,
         alerts: alertCodes(alerts),
         ...(incomplete ? { incomplete: true } : {}),

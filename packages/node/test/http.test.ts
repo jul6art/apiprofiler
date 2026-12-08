@@ -37,6 +37,10 @@ beforeAll(async () => {
         return 42;
       });
       response.end(String(value));
+    } else if (url.pathname === '/old') {
+      response.statusCode = 302;
+      response.setHeader('location', '/new?from=old');
+      response.end();
     } else if (url.pathname === '/block') {
       const end = Date.now() + 80;
       while (Date.now() < end) {
@@ -277,6 +281,21 @@ describe('request profiles without the preload', () => {
         },
       },
     });
+  });
+
+  it('links the request that follows a redirect to the redirect', async () => {
+    const response = await fetch(`${app.url}/old`);
+    await response.text();
+    expect(new URL(response.url).pathname).toBe('/new');
+    const landed = await waitForProfile(storage, response.headers.get('x-debug-token'));
+    const [redirect] = await storage.list({ urlContains: '/old' });
+    expect(redirect?.summary.status).toBe(302);
+    expect(landed.summary).toMatchObject({ url: '/new?from=old', redirectedFrom: redirect?.token });
+    // The redirect is used once: the next request to the same address stands alone.
+    const again = await fetch(`${app.url}/new?from=old`);
+    await again.text();
+    const alone = await waitForProfile(storage, again.headers.get('x-debug-token'));
+    expect(alone.summary.redirectedFrom).toBeUndefined();
   });
 
   it('records nothing outside a request', () => {
