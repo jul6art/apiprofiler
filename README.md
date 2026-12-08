@@ -139,6 +139,10 @@ rendered from a template and an e-mail.
 
 Next: 1.0 on npm, then the spec's v2 (translations, serializer, migrations, Socket.IO, LLM calls, custom collectors).
 
+Not covered yet: the validation and views of Hono (no generic hook), the decision of each NestJS
+guard, BullMQ (its telemetry is opt-in), Mongoose's own spans (its queries are seen through the
+MongoDB driver), Bun and Deno. Oracle is instrumented, without an Oracle database in the test suite.
+
 Options are optional: an `apiprofiler.config.ts` at the root of the project (or `.mjs`, `.json`…),
 or the adapter's call, sets the path, the ignored requests, body capture, redaction, the editor of
 the links, the allowed hosts and the rest; `collectors: { graphql: false }` turns a panel off, and
