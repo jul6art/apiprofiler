@@ -50,6 +50,37 @@ describe('explainPostgres', () => {
     expect((await pool.query('SELECT count(*)::int AS n FROM items')).rows[0]).toEqual({ n: 1 });
   });
 
+  it('asks in a read-only transaction, rolled back, and leaves the client clean', async () => {
+    const statements: string[] = [];
+    const released: unknown[] = [];
+    class Pool {
+      async connect(): Promise<object> {
+        return {
+          query: async ({ text }: { text: string }) => {
+            statements.push(text);
+            return {
+              rows: text.startsWith('EXPLAIN') ? [{ 'QUERY PLAN': 'Seq Scan on items' }] : [],
+            };
+          },
+          release: (destroy?: boolean) => released.push(destroy),
+        };
+      }
+    }
+    const [definition] = new PgPoolInstrumentation().getModuleDefinitions();
+    definition?.patch?.({ Pool });
+    await new Pool().connect();
+    try {
+      expect(await explainPostgres('postgresql', 'SELECT * FROM items', [])).toBe(
+        'Seq Scan on items',
+      );
+      expect(statements).toEqual(['BEGIN READ ONLY', 'EXPLAIN SELECT * FROM items', 'ROLLBACK']);
+      expect(released).toEqual([undefined]);
+    } finally {
+      // The real pool is the latest one again, for the tests that follow.
+      (await pool.connect()).release();
+    }
+  });
+
   it('refuses another database, and more than one statement', async () => {
     await expect(explainPostgres('mysql', 'SELECT 1', [])).rejects.toThrow(/Only PostgreSQL/);
     await expect(explainPostgres('postgresql', 'SELECT 1; DROP TABLE items', [])).rejects.toThrow(

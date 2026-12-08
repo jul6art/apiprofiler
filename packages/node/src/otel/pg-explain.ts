@@ -10,7 +10,8 @@ import {
 /** The parts of a pg pool and of its clients that EXPLAIN uses. */
 interface PgClient {
   query(config: { text: string; values: readonly unknown[] }): Promise<{ rows: unknown[] }>;
-  release(): void;
+  /** `true` destroys the client instead of handing it back to the pool. */
+  release(destroy?: boolean): void;
 }
 interface PgPool {
   connect(): Promise<PgClient>;
@@ -58,7 +59,9 @@ export class PgPoolInstrumentation extends InstrumentationBase<InstrumentationCo
 
 /**
  * The plan of a PostgreSQL query, with `EXPLAIN` and without running it, on a client of the
- * application's pool. One statement only: no `;` but a final one.
+ * application's pool. One statement only: no `;` but a final one. EXPLAIN without ANALYZE runs
+ * nothing; it is still asked in a read-only transaction, rolled back, so that nothing it plans can
+ * write.
  */
 export async function explainPostgres(
   system: string,
@@ -75,10 +78,21 @@ export async function explainPostgres(
       'No pg pool was used yet: EXPLAIN needs the application to query through a pg.Pool, under the preload.',
     );
   const client = await pool.connect();
+  let open = false;
   try {
+    await client.query({ text: 'BEGIN READ ONLY', values: [] });
+    open = true;
     const { rows } = await client.query({ text: `EXPLAIN ${single}`, values: params });
     return rows.map((row) => String((row as Record<string, unknown>)['QUERY PLAN'])).join('\n');
   } finally {
-    client.release();
+    // A client whose transaction could not be closed is not handed back to the application.
+    const clean =
+      !open ||
+      (await client.query({ text: 'ROLLBACK', values: [] }).then(
+        () => true,
+        () => false,
+      ));
+    if (clean) client.release();
+    else client.release(true);
   }
 }
