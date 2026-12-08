@@ -1,7 +1,8 @@
 # Shop demo
 
 A small Express shop on an in-memory Postgres ([PGlite](https://pglite.dev)), with the problems a
-profiler is for: an N+1, an outgoing call, an error with a cause, a blocked event loop, a `dump()`.
+profiler is for: an N+1, an outgoing call, an error with a cause, a blocked event loop, a `dump()`;
+and a page rendered from a template, an e-mail built by nodemailer and sent nowhere.
 
 ```sh
 npm ci

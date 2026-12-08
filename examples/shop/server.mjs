@@ -1,12 +1,15 @@
 // A small shop on Express and Postgres (PGlite, in memory), with the problems a profiler is for:
-// an N+1, a slow outgoing call, an error with a cause, a blocked event loop. Run it with
-// `npm run demo` at the root of the repository.
+// an N+1, a slow outgoing call, an error with a cause, a blocked event loop; and a template, an
+// e-mail. Run it with `npm run demo` at the root of the repository.
 
+import { readFile } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
 import { profiler } from '@apiprofiler/express';
 import { dump, measure } from '@apiprofiler/node';
 import { PGlite } from '@electric-sql/pglite';
 import { PGLiteSocketServer } from '@electric-sql/pglite-socket';
 import express from 'express';
+import nodemailer from 'nodemailer';
 import pg from 'pg';
 
 const db = await PGlite.create();
@@ -36,9 +39,31 @@ for (let order = 1; order <= 8; order++) {
     ]);
 }
 
+// Nothing leaves the machine: the JSON transport builds the message and sends it nowhere.
+const mailer = nodemailer.createTransport({ jsonTransport: true });
+
 const app = express();
 app.use(profiler());
 app.use(express.json());
+
+// A template engine of a few lines: `{{name}}` writes a value of the data, escaped.
+app.engine('html', (file, data, callback) => {
+  readFile(file, 'utf8').then(
+    (template) =>
+      callback(
+        null,
+        template.replaceAll(/\{\{(\w+)\}\}/g, (_, key) =>
+          String(data[key] ?? '').replace(
+            /[&<>"']/g,
+            (character) => `&#${character.charCodeAt(0)};`,
+          ),
+        ),
+      ),
+    callback,
+  );
+});
+app.set('views', fileURLToPath(new URL('views', import.meta.url)));
+app.set('view engine', 'html');
 
 app.get('/', function home(_request, response) {
   response.type('html').send(`<!doctype html>
@@ -52,6 +77,8 @@ app.get('/', function home(_request, response) {
 <li><a href="/api/weather">/api/weather</a>: an outgoing call, profiled on both sides</li>
 <li><a href="/api/fail">/api/fail</a>: an error with a cause</li>
 <li><a href="/api/slow">/api/slow</a>: a blocked event loop</li>
+<li><a href="/orders/3/receipt">/orders/3/receipt</a>: a page rendered from a template</li>
+<li><a href="/api/orders/3/confirm">/api/orders/3/confirm</a>: an e-mail, sent nowhere</li>
 <li><a href="/_profiler">/_profiler</a>: the profiler</li>
 </ul>
 <button type="button" id="load">Load order 3 with fetch()</button>
@@ -85,6 +112,29 @@ app.get('/api/orders/:id', async function showOrder(request, response) {
   });
   dump({ order: rows[0], total, customer: { name: 'Ada', password: 'hunter2' } }, 'order');
   response.json({ ...rows[0], computedTotal: total });
+});
+
+app.get('/orders/:id/receipt', async function receipt(request, response) {
+  const { rows } = await pool.query('SELECT * FROM orders WHERE id = $1', [request.params.id]);
+  response.render('receipt', { id: rows[0].id, customer: rows[0].customer, total: rows[0].total });
+});
+
+app.get('/api/orders/:id/confirm', async function confirmOrder(request, response) {
+  const { rows } = await pool.query('SELECT * FROM orders WHERE id = $1', [request.params.id]);
+  const order = rows[0];
+  const info = await mailer.sendMail({
+    from: 'Shop demo <shop@example.test>',
+    to: `${order.customer.replace(' ', '.')}@example.test`,
+    subject: `Your order #${order.id}`,
+    text: `Thank you for your order #${order.id}. Total: ${order.total} EUR.`,
+    html: `<div style="font-family: system-ui, sans-serif; max-width: 480px; margin: 24px auto">
+  <h1 style="color: #3b5bfd; font-size: 22px">Thank you, ${order.customer}</h1>
+  <p>Your order <b>#${order.id}</b> is on its way.</p>
+  <p style="padding: 12px; background: #f4f4f0; border-radius: 8px">Total: <b>${order.total} EUR</b></p>
+</div>`,
+    attachments: [{ filename: `invoice-${order.id}.txt`, content: `Order ${order.id}` }],
+  });
+  response.json({ sent: info.messageId });
 });
 
 app.post('/api/orders', async function createOrder(request, response) {
