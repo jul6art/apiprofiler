@@ -2,10 +2,11 @@
 // an N+1, a slow outgoing call, an error with a cause, a blocked event loop; and a template, an
 // e-mail. Run it with `npm run demo` at the root of the repository.
 
+import { EventEmitter } from 'node:events';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { profiler } from '@apiprofiler/express';
-import { dump, measure } from '@apiprofiler/node';
+import { dump, measure, watchEvents } from '@apiprofiler/node';
 import { PGlite } from '@electric-sql/pglite';
 import { PGLiteSocketServer } from '@electric-sql/pglite-socket';
 import express from 'express';
@@ -47,6 +48,11 @@ for (let order = 1; order <= 8; order++) {
       item * 3,
     ]);
 }
+
+// The application's events, in the Events panel: watchEvents() where the emitter is created.
+const orders = new EventEmitter();
+watchEvents(orders, { name: 'orders' });
+orders.on('order.confirmed', (order) => console.log(`order ${order.id} confirmed`));
 
 // Nothing leaves the machine: the JSON transport builds the message and sends it nowhere.
 const mailer = nodemailer.createTransport({ jsonTransport: true });
@@ -189,6 +195,7 @@ app.get('/api/orders/:id/confirm', async function confirmOrder(request, response
 </div>`,
     attachments: [{ filename: `invoice-${order.id}.txt`, content: `Order ${order.id}` }],
   });
+  orders.emit('order.confirmed', order);
   response.json({ sent: info.messageId });
 });
 
