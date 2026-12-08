@@ -1,0 +1,259 @@
+import type { ActiveProfile, CodeLocation } from '@apiprofiler/core';
+import { isProfileToken } from '@apiprofiler/core';
+import type { Context } from '@opentelemetry/api';
+import { SpanKind, SpanStatusCode, trace } from '@opentelemetry/api';
+import type { ReadableSpan, Span, SpanProcessor } from '@opentelemetry/sdk-trace';
+import { callSite } from '../api.ts';
+import { describeError } from '../exceptions.ts';
+import type { Runtime } from '../runtime.ts';
+import {
+  categoryOf,
+  dbSystem,
+  displayName,
+  exceptionMessage,
+  hrToMs,
+  httpMethod,
+  kindOf,
+  LINKED_LINK_ATTRIBUTE,
+  LINKED_TOKEN_ATTRIBUTE,
+  number,
+  text,
+} from './spans.ts';
+
+const HTTP_SCOPE = '@opentelemetry/instrumentation-http';
+const SWEEP_THRESHOLD = 10_000;
+
+interface Entry {
+  /** `null`: the span belongs to a request the profiler ignores. */
+  readonly profile: ActiveProfile | null;
+  readonly name: string;
+  /** Start on the recorder's monotonic clock: OpenTelemetry's clocks drift from it. */
+  readonly start: number;
+  readonly origin?: CodeLocation;
+  /** The span opened its profile and closes it when it ends. */
+  readonly owns?: boolean;
+  open: boolean;
+}
+
+/**
+ * Files every span in a profile: the http server span joins the request profile opened by the
+ * diagnostics channel; consumer spans and spans with a remote parent open their own profile;
+ * other spans join their parent's profile, or the current one.
+ */
+export class ProfileSpanProcessor implements SpanProcessor {
+  readonly #runtime: Runtime;
+  readonly #spans = new Map<string, Entry>();
+  readonly #rooted = new WeakSet<ActiveProfile>();
+
+  constructor(runtime: Runtime) {
+    this.#runtime = runtime;
+  }
+
+  /** The profile of the active span, if any. */
+  activeProfile(): ActiveProfile | undefined {
+    const spanId = trace.getActiveSpan()?.spanContext().spanId;
+    if (spanId === undefined) return undefined;
+    return this.#spans.get(spanId)?.profile ?? undefined;
+  }
+
+  /** Names of the open spans of a profile. */
+  openSpans(profile: ActiveProfile): string[] {
+    const names: string[] = [];
+    for (const entry of this.#spans.values()) {
+      if (entry.open && entry.profile === profile) names.push(entry.name);
+    }
+    return names;
+  }
+
+  onStart(span: Span, _parentContext: Context): void {
+    const started = performance.now();
+    try {
+      const spanId = span.spanContext().spanId;
+      const profile = this.#profileFor(span);
+      if (profile === undefined) return;
+      const entry: Entry = {
+        profile: profile.profile,
+        name: span.name,
+        start: this.#runtime.recorder.now(),
+        open: true,
+        ...(profile.owns ? { owns: true } : {}),
+        ...(profile.profile !== null && dbSystem(span.attributes) !== undefined
+          ? originEntry(callSite(this.#runtime, this.onStart))
+          : {}),
+      };
+      this.#spans.set(spanId, entry);
+      entry.profile?.spanStarted();
+      entry.profile?.addProfilerTime(performance.now() - started);
+      if (this.#spans.size > SWEEP_THRESHOLD) this.#sweep();
+    } catch (error) {
+      this.#runtime.reportError(error);
+    }
+  }
+
+  onEnd(span: ReadableSpan): void {
+    const started = performance.now();
+    const spanId = span.spanContext().spanId;
+    const entry = this.#spans.get(spanId);
+    if (entry === undefined) return;
+    entry.open = false;
+    const profile = entry.profile;
+    if (profile === null) {
+      this.#spans.delete(spanId);
+      return;
+    }
+    try {
+      this.#record(profile, span, entry);
+    } catch (error) {
+      this.#runtime.reportError(error);
+    } finally {
+      profile.addProfilerTime(performance.now() - started);
+      if (entry.owns === true) profile.end(entry.start + hrToMs(span.duration));
+      profile.spanEnded();
+      if (profile.state === 'closed') this.#forget(profile);
+    }
+  }
+
+  async forceFlush(): Promise<void> {}
+
+  async shutdown(): Promise<void> {
+    this.#spans.clear();
+  }
+
+  #profileFor(span: Span): { profile: ActiveProfile | null; owns: boolean } | undefined {
+    const runtime = this.#runtime;
+    const parent = span.parentSpanContext;
+    const parentEntry = parent === undefined ? undefined : this.#spans.get(parent.spanId);
+    const traceId = span.spanContext().traceId;
+
+    if (span.kind === SpanKind.SERVER && span.instrumentationScope.name === HTTP_SCOPE) {
+      // The diagnostics channel opened the request profile and made it current.
+      const candidate = runtime.context.getStore();
+      if (candidate === undefined || !candidate.isOpen || this.#rooted.has(candidate)) {
+        return { profile: null, owns: false };
+      }
+      this.#rooted.add(candidate);
+      candidate.traceId = traceId;
+      // A request of this same process (a sub-request) has a parent span we know.
+      if (parentEntry?.profile != null) candidate.parentToken = parentEntry.profile.token;
+      return { profile: candidate, owns: false };
+    }
+
+    if (
+      span.kind === SpanKind.SERVER ||
+      span.kind === SpanKind.CONSUMER ||
+      parent?.isRemote === true
+    ) {
+      const profile = runtime.recorder.open({
+        type: span.kind === SpanKind.CONSUMER ? 'job' : 'request',
+        name: span.name,
+        traceId,
+        parentToken: parentEntry?.profile?.token ?? null,
+      });
+      this.#rooted.add(profile);
+      return { profile, owns: true };
+    }
+
+    if (parentEntry !== undefined) {
+      if (parentEntry.profile === null) return { profile: null, owns: false };
+      if (parentEntry.profile.state !== 'closed')
+        return { profile: parentEntry.profile, owns: false };
+    }
+    const current = runtime.context.getStore();
+    if (current !== undefined && current.state !== 'closed')
+      return { profile: current, owns: false };
+    return undefined;
+  }
+
+  #record(profile: ActiveProfile, span: ReadableSpan, entry: Entry): void {
+    const startTime = entry.start;
+    const durationMs = hrToMs(span.duration);
+    const attributes = span.attributes;
+    const parentId = span.parentSpanContext?.spanId ?? null;
+    const failed = span.status.code === SpanStatusCode.ERROR;
+    const error = failed ? (span.status.message ?? exceptionMessage(span)) : exceptionMessage(span);
+    const category = categoryOf(span);
+
+    profile.addSpan({
+      id: span.spanContext().spanId,
+      parentId:
+        parentId !== null && this.#spans.get(parentId)?.profile === profile ? parentId : null,
+      name: displayName(span, profile.route),
+      kind: kindOf(span),
+      category,
+      startTime,
+      durationMs,
+      status: failed ? 'error' : span.status.code === SpanStatusCode.OK ? 'ok' : 'unset',
+      attributes,
+    });
+
+    if (category === 'db') {
+      const statement = text(attributes, 'db.query.text', 'db.statement') ?? span.name;
+      const values = attributes['db.postgresql.values'];
+      const operation = text(attributes, 'db.operation.name', 'db.operation');
+      const database = text(attributes, 'db.namespace', 'db.name');
+      const rows = number(attributes, 'db.response.returned_rows');
+      profile.addQuery({
+        system: dbSystem(attributes) ?? 'unknown',
+        statement,
+        ...(Array.isArray(values) ? { params: values } : {}),
+        ...(operation === undefined ? {} : { operation }),
+        ...(database === undefined ? {} : { database }),
+        startTime,
+        durationMs,
+        spanId: span.spanContext().spanId,
+        ...(failed && error !== undefined ? { error } : {}),
+        ...(rows === undefined ? {} : { rows }),
+        ...(entry.origin === undefined ? {} : { origin: entry.origin }),
+      });
+    } else if (category === 'http-client') {
+      const status = number(attributes, 'http.response.status_code', 'http.status_code');
+      const linkedToken = text(attributes, LINKED_TOKEN_ATTRIBUTE);
+      const linkedLink = text(attributes, LINKED_LINK_ATTRIBUTE);
+      profile.addHttpCall({
+        method: httpMethod(attributes) ?? 'GET',
+        url: text(attributes, 'url.full', 'http.url') ?? span.name,
+        ...(status === undefined ? {} : { status }),
+        startTime,
+        durationMs,
+        spanId: span.spanContext().spanId,
+        ...(failed && error !== undefined ? { error } : {}),
+        ...(linkedToken !== undefined && isProfileToken(linkedToken)
+          ? { profileToken: linkedToken }
+          : {}),
+        ...(linkedLink === undefined ? {} : { profileLink: linkedLink }),
+      });
+    } else if (category === 'request') {
+      const route = text(attributes, 'http.route');
+      if (route !== undefined && profile.route === undefined) profile.setRoute(route);
+    }
+
+    for (const event of span.events) {
+      if (event.name !== 'exception' || event.attributes === undefined) continue;
+      const error = new Error(text(event.attributes, 'exception.message') ?? 'Exception');
+      error.name = text(event.attributes, 'exception.type') ?? 'Error';
+      error.stack = text(event.attributes, 'exception.stacktrace') ?? '';
+      profile.addException({
+        ...describeError(error, (file) => this.#runtime.isProfilerFile(file)),
+        source: 'span',
+        time: entry.start + hrToMs(event.time) - hrToMs(span.startTime),
+      });
+    }
+  }
+
+  #forget(profile: ActiveProfile): void {
+    for (const [spanId, entry] of this.#spans) {
+      if (entry.profile === profile && !entry.open) this.#spans.delete(spanId);
+    }
+  }
+
+  #sweep(): void {
+    for (const [spanId, entry] of this.#spans) {
+      if (entry.profile === null ? !entry.open : entry.profile.state === 'closed')
+        this.#spans.delete(spanId);
+    }
+  }
+}
+
+function originEntry(origin: CodeLocation | undefined): { origin?: CodeLocation } {
+  return origin === undefined ? {} : { origin };
+}

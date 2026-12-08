@@ -1,0 +1,138 @@
+import type { IncomingMessage } from 'node:http';
+import type { ProfileStorage, RedactOptions, Retention, Thresholds } from '@apiprofiler/core';
+import { DEFAULT_ALLOWED_HOSTS } from '@apiprofiler/core';
+
+/** A request the profiler leaves alone: a path prefix, a pattern of the path, or a function. */
+export type IgnoreRule = string | RegExp | ((request: IncomingMessage) => boolean);
+
+export interface ProfilerOptions {
+  /** Defaults to on unless `NODE_ENV` is `production`; see `resolveEnabled`. */
+  readonly enabled?: boolean;
+  /** Path of the UI and the MCP server. */
+  readonly path?: string;
+  /** A storage, or the folder and retention of the file storage. */
+  readonly storage?:
+    | ProfileStorage
+    | { readonly directory?: string; readonly retention?: Partial<Retention> };
+  /** Requests that are not profiled, added to the defaults (static files, health probes). */
+  readonly ignore?: readonly IgnoreRule[];
+  readonly capture?: {
+    /** Capture request and response bodies. */
+    readonly bodies?: boolean;
+    /** Bytes kept of each body. */
+    readonly maxBodyBytes?: number;
+  };
+  readonly redact?: RedactOptions;
+  readonly thresholds?: Partial<Thresholds>;
+  /** Host names accepted by the UI and the MCP server, added to the local ones. */
+  readonly allowedHosts?: readonly string[];
+  /** Port of the local server when no adapter mounts the UI. `0` picks a free one. */
+  readonly port?: number;
+  /** Editor scheme of the links to source files. */
+  readonly ide?: string;
+  /** Name of the service, shown in profiles. Defaults to the `name` of the project's `package.json`. */
+  readonly service?: string;
+}
+
+export interface ResolvedOptions {
+  readonly enabled: boolean;
+  readonly path: string;
+  readonly storage: ProfilerOptions['storage'];
+  readonly ignore: readonly IgnoreRule[];
+  readonly captureBodies: boolean;
+  readonly maxBodyBytes: number;
+  readonly redact: RedactOptions;
+  readonly thresholds: Partial<Thresholds>;
+  readonly allowedHosts: readonly string[];
+  readonly port: number;
+  readonly ide: string;
+  readonly service: string | undefined;
+}
+
+export const DEFAULT_PATH = '/_profiler';
+export const DEFAULT_PORT = 7357;
+
+const STATIC_FILE =
+  /\.(?:js|mjs|cjs|map|css|png|jpe?g|gif|svg|ico|webp|avif|bmp|woff2?|ttf|otf|eot|mp4|webm|mp3|wav|wasm)$/i;
+const HEALTH_PROBE = /^\/(?:health|healthz|livez|readyz|ready|live|ping|status)\/?$/i;
+
+/** Rules applied before the user's: the profiler's own path, static files, health probes. */
+export function defaultIgnoreRules(path: string): IgnoreRule[] {
+  return [
+    (request) => {
+      const pathname = pathOf(request.url);
+      return pathname === path || pathname.startsWith(`${path}/`);
+    },
+    (request) => STATIC_FILE.test(pathOf(request.url)),
+    (request) => HEALTH_PROBE.test(pathOf(request.url)),
+    (request) =>
+      request.method === 'OPTIONS' &&
+      request.headers['access-control-request-method'] !== undefined,
+  ];
+}
+
+export function isIgnored(request: IncomingMessage, rules: readonly IgnoreRule[]): boolean {
+  const pathname = pathOf(request.url);
+  return rules.some((rule) => {
+    if (typeof rule === 'string') return pathname.startsWith(rule);
+    if (rule instanceof RegExp) return rule.test(pathname);
+    return rule(request);
+  });
+}
+
+/**
+ * Whether the profiler runs: never in production unless `APIPROFILER_ENABLED=1` and an access
+ * token (`APIPROFILER_TOKEN`) are both set; otherwise on, unless `enabled: false` or
+ * `APIPROFILER_ENABLED=0`.
+ */
+export function resolveEnabled(
+  option: boolean | undefined,
+  env: Readonly<Record<string, string | undefined>> = process.env,
+): boolean {
+  const flag = env['APIPROFILER_ENABLED'];
+  if (env['NODE_ENV'] === 'production') {
+    if (flag !== '1' && option !== true) return false;
+    if ((env['APIPROFILER_TOKEN'] ?? '') === '') {
+      throw new Error(
+        'apiprofiler: enabling the profiler in production requires an access token in APIPROFILER_TOKEN.',
+      );
+    }
+    return true;
+  }
+  if (flag === '0' || flag === 'false') return false;
+  return option ?? true;
+}
+
+export function resolveOptions(
+  options: ProfilerOptions = {},
+  env: Readonly<Record<string, string | undefined>> = process.env,
+): ResolvedOptions {
+  const path = normalizePath(options.path ?? DEFAULT_PATH);
+  const port = options.port ?? Number(env['APIPROFILER_PORT'] ?? DEFAULT_PORT);
+  return {
+    enabled: resolveEnabled(options.enabled, env),
+    path,
+    storage: options.storage,
+    ignore: [...defaultIgnoreRules(path), ...(options.ignore ?? [])],
+    captureBodies: options.capture?.bodies ?? true,
+    maxBodyBytes: options.capture?.maxBodyBytes ?? 64 * 1024,
+    redact: options.redact ?? {},
+    thresholds: options.thresholds ?? {},
+    allowedHosts: [...DEFAULT_ALLOWED_HOSTS, ...(options.allowedHosts ?? [])],
+    port: Number.isInteger(port) && port >= 0 && port < 65536 ? port : DEFAULT_PORT,
+    ide: options.ide ?? 'vscode',
+    service: options.service,
+  };
+}
+
+function normalizePath(path: string): string {
+  const withSlash = path.startsWith('/') ? path : `/${path}`;
+  return withSlash.length > 1 && withSlash.endsWith('/') ? withSlash.slice(0, -1) : withSlash;
+}
+
+/** The path of a request URL, without its query string. */
+export function pathOf(url: string | undefined): string {
+  if (url === undefined) return '/';
+  const end = url.search(/[?#]/);
+  return end === -1 ? url : url.slice(0, end);
+}

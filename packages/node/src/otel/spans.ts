@@ -1,0 +1,109 @@
+import type { SpanCategory, SpanKind } from '@apiprofiler/core';
+import type { Attributes, HrTime } from '@opentelemetry/api';
+import type { ReadableSpan } from '@opentelemetry/sdk-trace';
+import { CATEGORY_ATTRIBUTE } from '../api.ts';
+
+/** Attribute holding the token of the profile of a called service. */
+export const LINKED_TOKEN_ATTRIBUTE = 'apiprofiler.linked_token';
+export const LINKED_LINK_ATTRIBUTE = 'apiprofiler.linked_link';
+
+const KINDS: readonly SpanKind[] = ['internal', 'server', 'client', 'producer', 'consumer'];
+const CACHE_SYSTEMS = new Set(['redis', 'memcached', 'valkey']);
+const MIDDLEWARE_SCOPES = /express|fastify|nestjs|koa|hono|connect|restify|router/i;
+
+export function hrToMs(time: HrTime): number {
+  return time[0] * 1000 + time[1] / 1e6;
+}
+
+export function kindOf(span: Pick<ReadableSpan, 'kind'>): SpanKind {
+  return KINDS[span.kind] ?? 'internal';
+}
+
+export function text(attributes: Attributes, ...keys: string[]): string | undefined {
+  for (const key of keys) {
+    const value = attributes[key];
+    if (typeof value === 'string' && value !== '') return value;
+  }
+  return undefined;
+}
+
+export function number(attributes: Attributes, ...keys: string[]): number | undefined {
+  for (const key of keys) {
+    const value = attributes[key];
+    if (typeof value === 'number') return value;
+    if (typeof value === 'string' && value !== '' && !Number.isNaN(Number(value)))
+      return Number(value);
+  }
+  return undefined;
+}
+
+export function dbSystem(attributes: Attributes): string | undefined {
+  return text(attributes, 'db.system.name', 'db.system');
+}
+
+export function httpMethod(attributes: Attributes): string | undefined {
+  return text(attributes, 'http.request.method', 'http.method');
+}
+
+export function categoryOf(
+  span: Pick<ReadableSpan, 'kind' | 'attributes' | 'instrumentationScope'>,
+): SpanCategory {
+  const attributes = span.attributes;
+  const explicit = text(attributes, CATEGORY_ATTRIBUTE);
+  if (explicit === 'section') return 'section';
+  const kind = kindOf(span);
+  if (kind === 'server') return 'request';
+  const system = dbSystem(attributes);
+  if (system !== undefined) return CACHE_SYSTEMS.has(system.toLowerCase()) ? 'cache' : 'db';
+  if (kind === 'client' && httpMethod(attributes) !== undefined) return 'http-client';
+  if (text(attributes, 'messaging.system') !== undefined) return 'queue';
+  if (MIDDLEWARE_SCOPES.test(span.instrumentationScope.name)) return 'middleware';
+  return 'other';
+}
+
+/** The message of the first exception event of a span. */
+export function exceptionMessage(span: Pick<ReadableSpan, 'events'>): string | undefined {
+  const event = span.events.find((candidate) => candidate.name === 'exception');
+  if (event?.attributes === undefined) return undefined;
+  const type = text(event.attributes, 'exception.type');
+  const message = text(event.attributes, 'exception.message');
+  if (message === undefined) return type;
+  return type === undefined ? message : `${type}: ${message}`;
+}
+
+/** Reads one header of a list of raw header lines (undici's `Buffer[]`, name then value). */
+export function rawHeader(headers: readonly (Buffer | string)[], name: string): string | undefined {
+  for (let index = 0; index + 1 < headers.length; index += 2) {
+    if (String(headers[index]).toLowerCase() === name) return String(headers[index + 1]);
+  }
+  return undefined;
+}
+
+/**
+ * A readable name for the timeline: HTTP spans are named after their method only, so the
+ * route or the called host is added.
+ */
+export function displayName(
+  span: Pick<ReadableSpan, 'kind' | 'attributes' | 'name'>,
+  route: string | undefined,
+): string {
+  const method = httpMethod(span.attributes);
+  if (method === undefined) return span.name;
+  const kind = kindOf(span);
+  if (kind === 'server') {
+    const target =
+      text(span.attributes, 'http.route') ?? route ?? text(span.attributes, 'url.path');
+    return target === undefined ? span.name : `${method} ${target}`;
+  }
+  if (kind === 'client') {
+    const url = text(span.attributes, 'url.full', 'http.url');
+    if (url === undefined) return span.name;
+    try {
+      const parsed = new URL(url);
+      return `${method} ${parsed.host}${parsed.pathname}`;
+    } catch {
+      return span.name;
+    }
+  }
+  return span.name;
+}

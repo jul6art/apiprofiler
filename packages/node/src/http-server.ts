@@ -1,0 +1,256 @@
+import { subscribe, unsubscribe } from 'node:diagnostics_channel';
+import type { IncomingMessage, ServerResponse } from 'node:http';
+import type { TLSSocket } from 'node:tls';
+import type { ActiveProfile, BodyInput } from '@apiprofiler/core';
+import { isTextContentType } from '@apiprofiler/core';
+import { isIgnored, pathOf } from './options.ts';
+import type { Runtime } from './runtime.ts';
+
+const PROFILE = Symbol.for('apiprofiler.profile');
+const TOKEN_HEADERS = ['X-Debug-Token', 'X-Debug-Token-Link'];
+
+interface RequestStart {
+  readonly request: IncomingMessage;
+  readonly response: ServerResponse;
+}
+
+type Tagged = { [PROFILE]?: ActiveProfile };
+
+/** The profile of a request of this process, if it is profiled. */
+export function profileOfRequest(request: object): ActiveProfile | undefined {
+  return (request as Tagged)[PROFILE];
+}
+
+/**
+ * Opens a profile for every incoming request of a `node:http` server, whatever the framework.
+ * The request start channel fires before the `request` event, while the response is still
+ * writable: the token headers go on it there.
+ */
+export function watchHttpServer(runtime: Runtime): () => void {
+  const onStart = (message: unknown): void => {
+    const { request, response } = message as RequestStart;
+    try {
+      if (isIgnored(request, runtime.options.ignore)) return;
+      openRequestProfile(runtime, request, response);
+    } catch (error) {
+      runtime.reportError(error);
+    }
+  };
+  subscribe('http.server.request.start', onStart);
+  return () => unsubscribe('http.server.request.start', onStart);
+}
+
+function openRequestProfile(
+  runtime: Runtime,
+  request: IncomingMessage,
+  response: ServerResponse,
+): void {
+  const recorder = runtime.recorder;
+  const profile = recorder.open({ type: 'request' });
+  const started = performance.now();
+  (request as Tagged)[PROFILE] = profile;
+  (response as Tagged)[PROFILE] = profile;
+  runtime.context.enterWith(profile);
+
+  const secure = (request.socket as TLSSocket).encrypted === true;
+  response.setHeader('X-Debug-Token', profile.token);
+  response.setHeader(
+    'X-Debug-Token-Link',
+    runtime.profileLink(profile.token, request.headers.host, secure),
+  );
+  exposeTokenHeaders(response);
+
+  profile.setRequest({
+    method: request.method ?? 'GET',
+    url: request.url ?? '/',
+    headers: request.headers,
+    httpVersion: request.httpVersion,
+    ...(request.socket.remoteAddress === undefined ? {} : { ip: request.socket.remoteAddress }),
+  });
+
+  const captureBodies = runtime.options.captureBodies;
+  const maxBytes = runtime.options.maxBodyBytes;
+  const requestBody = tapRequestBody(request, captureBodies, maxBytes);
+  const responseBody = tapResponseBody(response, captureBodies, maxBytes);
+
+  let ended = false;
+  const finish = (aborted: boolean): void => {
+    if (ended) return;
+    ended = true;
+    profile.stopTiming();
+    try {
+      const endTime = recorder.now();
+      profile.setRequestBody(requestBody.result(request.headers['content-type']), captureBodies);
+      const contentType = response.getHeader('content-type');
+      profile.setResponse(
+        {
+          status: response.statusCode,
+          ...(response.statusMessage === undefined
+            ? {}
+            : { statusMessage: response.statusMessage }),
+          headers: response.getHeaders(),
+          aborted,
+        },
+        responseBody.result(typeof contentType === 'string' ? contentType : undefined),
+        captureBodies,
+      );
+      if (!runtime.modes.has('opentelemetry')) {
+        // Without the preload there is no server span: the request itself is the timeline.
+        profile.addSpan({
+          id: `${profile.token}-request`,
+          parentId: null,
+          name: `${request.method ?? 'GET'} ${profile.route ?? pathOf(request.url)}`,
+          kind: 'server',
+          category: 'request',
+          startTime: profile.startTime,
+          durationMs: endTime - profile.startTime,
+          status: response.statusCode >= 500 ? 'error' : 'unset',
+        });
+      }
+      // Runs once the response is sent: not counted as overhead of the request.
+      profile.end(endTime);
+    } catch (error) {
+      runtime.reportError(error);
+    }
+  };
+  response.once('finish', () => finish(false));
+  response.once('close', () => finish(!response.writableFinished));
+  profile.addProfilerTime(performance.now() - started);
+}
+
+/** Lets a page of another origin read the token headers of a CORS response. */
+function exposeTokenHeaders(response: ServerResponse): void {
+  const writeHead = response.writeHead;
+  response.writeHead = function (this: ServerResponse, ...args: unknown[]) {
+    try {
+      const headers = args.find(
+        (arg) => typeof arg === 'object' && arg !== null && !Array.isArray(arg),
+      ) as Record<string, unknown> | undefined;
+      const allowOrigin =
+        this.getHeader('access-control-allow-origin') ??
+        (headers === undefined ? undefined : findHeader(headers, 'access-control-allow-origin'));
+      if (allowOrigin !== undefined && !this.headersSent) {
+        const current =
+          this.getHeader('access-control-expose-headers') ??
+          (headers === undefined
+            ? undefined
+            : findHeader(headers, 'access-control-expose-headers'));
+        const listed = String(current ?? '')
+          .split(',')
+          .map((name) => name.trim())
+          .filter((name) => name !== '');
+        if (!listed.includes('*')) {
+          const missing = TOKEN_HEADERS.filter(
+            (name) => !listed.some((item) => item.toLowerCase() === name.toLowerCase()),
+          );
+          if (missing.length > 0) {
+            const value = [...listed, ...missing].join(', ');
+            this.setHeader('Access-Control-Expose-Headers', value);
+            if (headers !== undefined) {
+              for (const key of Object.keys(headers)) {
+                if (key.toLowerCase() === 'access-control-expose-headers') headers[key] = value;
+              }
+            }
+          }
+        }
+      }
+    } catch {
+      // Never stand between the application and its response.
+    }
+    return (writeHead as (...rest: unknown[]) => ServerResponse).apply(this, args);
+  } as ServerResponse['writeHead'];
+}
+
+function findHeader(headers: Record<string, unknown>, name: string): unknown {
+  for (const [key, value] of Object.entries(headers)) {
+    if (key.toLowerCase() === name) return value;
+  }
+  return undefined;
+}
+
+interface BodyTap {
+  result(contentType: string | undefined): BodyInput | undefined;
+}
+
+/**
+ * Copies the chunks the parser pushes into the request stream. Reading the stream would change
+ * its mode; replacing `push` on this one instance does not.
+ */
+function tapRequestBody(request: IncomingMessage, enabled: boolean, maxBytes: number): BodyTap {
+  const keep = enabled && isTextContentType(request.headers['content-type']);
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  let kept = 0;
+  const push = request.push;
+  request.push = function (this: IncomingMessage, chunk: unknown, encoding?: BufferEncoding) {
+    try {
+      if (chunk !== null && chunk !== undefined) {
+        const bytes = toBytes(chunk, encoding);
+        size += bytes.byteLength;
+        if (keep && kept < maxBytes) {
+          const part = bytes.subarray(0, maxBytes - kept);
+          chunks.push(Uint8Array.from(part));
+          kept += part.byteLength;
+        }
+      }
+    } catch {
+      // The body is only a copy: losing it must not lose the request.
+    }
+    return push.call(this, chunk, encoding);
+  } as IncomingMessage['push'];
+  return {
+    result: (contentType) =>
+      size === 0 && contentType === undefined ? undefined : { contentType, size, chunks },
+  };
+}
+
+/** Copies what the application writes to the response. */
+function tapResponseBody(response: ServerResponse, enabled: boolean, maxBytes: number): BodyTap {
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  let kept = 0;
+  let keep: boolean | undefined;
+  const record = (chunk: unknown, encoding: unknown): void => {
+    try {
+      if (chunk === null || chunk === undefined || typeof chunk === 'function') return;
+      const bytes = toBytes(
+        chunk,
+        typeof encoding === 'string' ? (encoding as BufferEncoding) : undefined,
+      );
+      size += bytes.byteLength;
+      if (keep === undefined) {
+        const type = response.getHeader('content-type');
+        keep = enabled && isTextContentType(typeof type === 'string' ? type : undefined);
+      }
+      if (keep && kept < maxBytes) {
+        const part = bytes.subarray(0, maxBytes - kept);
+        chunks.push(Uint8Array.from(part));
+        kept += part.byteLength;
+      }
+    } catch {
+      // Same as the request: a copy, never in the way.
+    }
+  };
+  const write = response.write;
+  const end = response.end;
+  response.write = function (this: ServerResponse, chunk: unknown, ...rest: unknown[]) {
+    record(chunk, rest[0]);
+    return (write as (...args: unknown[]) => boolean).call(this, chunk, ...rest);
+  } as ServerResponse['write'];
+  response.end = function (this: ServerResponse, chunk?: unknown, ...rest: unknown[]) {
+    record(chunk, rest[0]);
+    return (end as (...args: unknown[]) => ServerResponse).call(this, chunk, ...rest);
+  } as ServerResponse['end'];
+  return {
+    result: (contentType) =>
+      size === 0 && contentType === undefined ? undefined : { contentType, size, chunks },
+  };
+}
+
+function toBytes(chunk: unknown, encoding: BufferEncoding | undefined): Uint8Array {
+  if (typeof chunk === 'string') return Buffer.from(chunk, encoding ?? 'utf8');
+  if (chunk instanceof Uint8Array) return chunk;
+  if (ArrayBuffer.isView(chunk))
+    return new Uint8Array(chunk.buffer, chunk.byteOffset, chunk.byteLength);
+  return new Uint8Array(0);
+}

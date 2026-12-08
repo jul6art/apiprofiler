@@ -1,0 +1,217 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
+import { readFileSync } from 'node:fs';
+import { dirname, join, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import type { ActiveProfile, AppInfo, ConfigCollector, ProfileStorage } from '@apiprofiler/core';
+import { FileStorage, findProjectRoot, Recorder } from '@apiprofiler/core';
+import { collectConfig } from './config.ts';
+import { watchConsole } from './console.ts';
+import { watchEventLoop } from './event-loop.ts';
+import { addSnippets } from './exceptions.ts';
+import { watchHttpServer } from './http-server.ts';
+import type { ProfilerOptions, ResolvedOptions } from './options.ts';
+import { resolveOptions } from './options.ts';
+import { watchProcess } from './process.ts';
+
+const RUNTIME = Symbol.for('apiprofiler.runtime');
+
+/** Folder holding every `@apiprofiler/*` package: their frames are not the application's. */
+const PACKAGES_ROOT = dirname(dirname(dirname(fileURLToPath(import.meta.url))));
+
+/** Collection modes shown in the configuration panel. */
+export type Mode = 'generic' | 'opentelemetry' | 'adapter';
+
+/** Hooks the OpenTelemetry bridge installs when the preload is active. */
+export interface SpanHooks {
+  /** The profile of the active span, if any. */
+  readonly activeProfile: () => ActiveProfile | undefined;
+  /** The id of the active span, if any. */
+  readonly activeSpanId: () => string | undefined;
+  /** Names of the spans of a profile that have not ended. */
+  readonly openSpans: (profile: ActiveProfile) => string[];
+}
+
+/**
+ * The profiler of this process. There is one per process, kept on `globalThis` so that two
+ * copies of this package (the preload's and the application's) share it.
+ */
+export class Runtime {
+  options: ResolvedOptions;
+  recorder: Recorder;
+  readonly context: AsyncLocalStorage<ActiveProfile> = new AsyncLocalStorage<ActiveProfile>();
+  readonly modes: Set<Mode> = new Set<Mode>(['generic']);
+  readonly projectRoot: string;
+  /** An adapter serves the UI under `options.path` in the application. */
+  mounted = false;
+  /** Address of the local profiler server, once it listens. */
+  localServer: { readonly port: number } | undefined;
+  framework: { name: string; version: string } | undefined;
+  spans: SpanHooks | undefined;
+  /** The options given to `start`, kept to merge later calls. */
+  userOptions: ProfilerOptions = {};
+  readonly #app: AppInfo;
+  readonly #disposers: (() => void)[] = [];
+  #config: ConfigCollector | undefined;
+  readonly #reported = new Map<string, number>();
+
+  constructor(options: ResolvedOptions) {
+    this.options = options;
+    this.projectRoot = findProjectRoot();
+    this.#app = {
+      name: options.service ?? readProjectName(this.projectRoot) ?? 'app',
+      pid: process.pid,
+      runtime: { name: 'node', version: process.version },
+    };
+    this.recorder = this.#createRecorder();
+  }
+
+  get storage(): ProfileStorage {
+    return this.recorder.storage;
+  }
+
+  /** Starts the collection: diagnostics channels, console, process events, event loop. */
+  watch(): void {
+    this.#disposers.push(
+      watchHttpServer(this),
+      watchConsole(this),
+      watchProcess(this),
+      watchEventLoop(this),
+    );
+    collectConfig(this.projectRoot)
+      .then((config) => {
+        this.#config = config;
+      })
+      .catch((error: unknown) => this.reportError(error));
+  }
+
+  /** Applies new options; profiles already open keep the old ones. */
+  configure(options: ProfilerOptions): void {
+    this.userOptions = options;
+    this.options = resolveOptions(options);
+    this.recorder = this.#createRecorder();
+  }
+
+  /** The profile that data recorded now belongs to. */
+  currentProfile(): ActiveProfile | undefined {
+    const fromSpan = this.spans?.activeProfile();
+    if (fromSpan !== undefined && fromSpan.state !== 'closed') return fromSpan;
+    const stored = this.context.getStore();
+    return stored !== undefined && stored.state !== 'closed' ? stored : undefined;
+  }
+
+  /** Whether a file is code of the profiler itself: `<package>/dist` or `<package>/src`. */
+  isProfilerFile(file: string): boolean {
+    if (!file.startsWith(PACKAGES_ROOT + sep)) return false;
+    const folder = file.slice(PACKAGES_ROOT.length + 1).split(sep)[1];
+    return folder === 'dist' || folder === 'src';
+  }
+
+  /** Link to the page of a profile, as the `X-Debug-Token-Link` header gives it. */
+  profileLink(token: string, host: string | undefined, secure: boolean): string {
+    if (this.mounted && host !== undefined) {
+      return `${secure ? 'https' : 'http'}://${host}${this.options.path}/${token}`;
+    }
+    const port = this.localServer?.port ?? this.options.port;
+    return `http://127.0.0.1:${port}${this.options.path}/${token}`;
+  }
+
+  /** Writes a line on stderr. The profiler never logs through `console`: it would profile itself. */
+  log(message: string): void {
+    process.stderr.write(`[apiprofiler] ${message}\n`);
+  }
+
+  /** Reports an error of the profiler once a minute at most per message: never into the app. */
+  reportError(error: unknown): void {
+    const message = error instanceof Error ? (error.stack ?? error.message) : String(error);
+    const now = Date.now();
+    const last = this.#reported.get(message);
+    if (last !== undefined && now - last < 60_000) return;
+    this.#reported.set(message, now);
+    if (this.#reported.size > 100) this.#reported.clear();
+    this.log(`internal error, the application is not affected:\n${message}`);
+  }
+
+  /** Stops the collection. Open profiles are finished and written. */
+  async stop(): Promise<void> {
+    for (const dispose of this.#disposers.splice(0)) {
+      try {
+        dispose();
+      } catch (error) {
+        this.reportError(error);
+      }
+    }
+    for (const profile of [...this.recorder.active]) profile.finalizeNow();
+    await this.recorder.flush();
+    if (getRuntime() === this) delete (globalThis as Record<symbol, unknown>)[RUNTIME];
+  }
+
+  #createRecorder(): Recorder {
+    const storage = this.options.storage;
+    return new Recorder({
+      storage:
+        storage !== undefined && 'write' in storage
+          ? storage
+          : new FileStorage(
+              storage === undefined
+                ? {}
+                : {
+                    ...(storage.directory === undefined ? {} : { directory: storage.directory }),
+                    ...(storage.retention === undefined ? {} : { retention: storage.retention }),
+                  },
+            ),
+      app: this.#app,
+      redact: this.options.redact,
+      thresholds: this.options.thresholds,
+      limits: { bodyBytes: this.options.maxBodyBytes },
+      config: () => this.#configFor(),
+      beforeWrite: (profile) => addSnippets(profile),
+      onError: (error) => this.reportError(error),
+    });
+  }
+
+  #configFor(): ConfigCollector | undefined {
+    const config = this.#config;
+    if (config === undefined) return undefined;
+    return {
+      ...config,
+      mode: [...this.modes],
+      ...(this.framework === undefined ? {} : { framework: this.framework }),
+    };
+  }
+}
+
+/** The runtime of this process, if the profiler was started. */
+export function getRuntime(): Runtime | undefined {
+  return (globalThis as Record<symbol, Runtime | undefined>)[RUNTIME];
+}
+
+/**
+ * Starts the profiler, once per process; later calls apply their options to the running
+ * profiler. Returns nothing when the profiler is disabled.
+ */
+export function start(options: ProfilerOptions = {}): Runtime | undefined {
+  const existing = getRuntime();
+  if (existing !== undefined) {
+    if (Object.keys(options).length > 0)
+      existing.configure({ ...existing.userOptions, ...options });
+    return existing;
+  }
+  const resolved = resolveOptions(options);
+  if (!resolved.enabled) return undefined;
+  const runtime = new Runtime(resolved);
+  runtime.userOptions = options;
+  (globalThis as Record<symbol, Runtime>)[RUNTIME] = runtime;
+  runtime.watch();
+  return runtime;
+}
+
+function readProjectName(root: string): string | undefined {
+  try {
+    const name = (
+      JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')) as { name?: unknown }
+    ).name;
+    return typeof name === 'string' && name !== '' ? name : undefined;
+  } catch {
+    return undefined;
+  }
+}

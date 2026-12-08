@@ -1,0 +1,180 @@
+import { request as httpRequest } from 'node:http';
+import type { DumpCollector, LogsCollector, RequestCollector, SpanRecord } from '@apiprofiler/core';
+import { MemoryStorage, REDACTED } from '@apiprofiler/core';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { currentToken, dump, measure } from '../src/api.ts';
+import type { Runtime } from '../src/runtime.ts';
+import { start } from '../src/runtime.ts';
+import { listen, waitForProfile } from './helpers.ts';
+
+const storage = new MemoryStorage();
+let runtime: Runtime;
+let app: Awaited<ReturnType<typeof listen>>;
+
+beforeAll(async () => {
+  runtime = start({ storage, port: 7400 }) as Runtime;
+  app = await listen(async (request, response) => {
+    const url = new URL(request.url ?? '/', 'http://localhost');
+    if (url.pathname === '/json') {
+      let body = '';
+      for await (const chunk of request) body += String(chunk);
+      console.log('received', JSON.parse(body));
+      response.setHeader('content-type', 'application/json');
+      response.end(JSON.stringify({ echoed: JSON.parse(body), secret: 's' }));
+    } else if (url.pathname === '/slow-log') {
+      const id = url.searchParams.get('id');
+      await new Promise((resolve) => setTimeout(resolve, Number(url.searchParams.get('wait'))));
+      console.warn(`log of ${id}`);
+      response.end(currentToken());
+    } else if (url.pathname === '/cors') {
+      response.setHeader('Access-Control-Allow-Origin', '*');
+      response.setHeader('Access-Control-Expose-Headers', 'X-Custom');
+      response.end('ok');
+    } else if (url.pathname === '/debug') {
+      dump({ user: 'ada', password: 'p' }, 'user');
+      const value = await measure('compute', async () => {
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        return 42;
+      });
+      response.end(String(value));
+    } else if (url.pathname === '/binary') {
+      response.setHeader('content-type', 'image/png');
+      response.end(Buffer.alloc(100));
+    } else if (url.pathname === '/hang') {
+      // Never answers: the client gives up.
+    } else {
+      response.statusCode = 404;
+      response.end('not found');
+    }
+  });
+});
+
+afterAll(async () => {
+  await app.close();
+  await runtime.stop();
+});
+
+describe('request profiles without the preload', () => {
+  it('puts the token and the link of the profile on the response', async () => {
+    const response = await fetch(`${app.url}/missing`);
+    const token = response.headers.get('x-debug-token');
+    expect(token).toMatch(/^[0-9a-z]{14}$/);
+    expect(response.headers.get('x-debug-token-link')).toBe(
+      `http://127.0.0.1:7400/_profiler/${token}`,
+    );
+    await response.text();
+    const profile = await waitForProfile(storage, token);
+    expect(profile.summary).toMatchObject({ method: 'GET', url: '/missing', status: 404 });
+    expect(profile.spans.map((span: SpanRecord) => span.name)).toEqual(['GET /missing']);
+  });
+
+  it('captures and redacts the bodies, headers and logs', async () => {
+    const response = await fetch(`${app.url}/json?apikey=k`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: 'Bearer t', cookie: 'sid=1' },
+      body: JSON.stringify({ name: 'n', password: 'p' }),
+    });
+    await response.json();
+    const profile = await waitForProfile(storage, response.headers.get('x-debug-token'));
+    const request = profile.collectors['request'] as RequestCollector;
+    expect(profile.summary.url).toBe(`/json?apikey=${REDACTED}`);
+    expect(request.headers['authorization']).toBe(REDACTED);
+    expect(request.headers['cookie']).toBe(REDACTED);
+    expect(request.cookies).toEqual(['sid']);
+    expect(request.body?.value).toEqual({ name: 'n', password: REDACTED });
+    expect(request.response?.body?.value).toEqual({
+      echoed: { name: 'n', password: REDACTED },
+      secret: REDACTED,
+    });
+    const logs = profile.collectors['logs'] as LogsCollector;
+    expect(logs.entries.map((entry) => entry.message)).toEqual([
+      "received { name: 'n', password: 'p' }",
+    ]);
+    expect(logs.entries[0]?.context).toEqual([
+      { t: 'object', props: { name: 'n', password: { t: 'redacted' } } },
+    ]);
+  });
+
+  it('files the logs of concurrent requests in their own profiles', async () => {
+    const responses = await Promise.all(
+      [30, 10, 20].map((wait, id) => fetch(`${app.url}/slow-log?id=${id}&wait=${wait}`)),
+    );
+    for (const [id, response] of responses.entries()) {
+      const token = response.headers.get('x-debug-token');
+      expect(await response.text()).toBe(token);
+      const profile = await waitForProfile(storage, token);
+      const logs = profile.collectors['logs'] as LogsCollector;
+      expect(logs.entries.map((entry) => entry.message)).toEqual([`log of ${id}`]);
+      expect(profile.summary.counts.logWarnings).toBe(1);
+    }
+  });
+
+  it('leaves static files, health probes and the profiler alone', async () => {
+    for (const path of ['/favicon.ico', '/healthz', '/_profiler/latest']) {
+      const response = await fetch(`${app.url}${path}`);
+      expect(response.headers.get('x-debug-token')).toBeNull();
+      await response.text();
+    }
+  });
+
+  it('exposes the token headers to other origins', async () => {
+    const response = await fetch(`${app.url}/cors`);
+    expect(response.headers.get('access-control-expose-headers')).toBe(
+      'X-Custom, X-Debug-Token, X-Debug-Token-Link',
+    );
+    await response.text();
+  });
+
+  it('records dumps with their call site, and measured sections', async () => {
+    const response = await fetch(`${app.url}/debug`);
+    expect(await response.text()).toBe('42');
+    const profile = await waitForProfile(storage, response.headers.get('x-debug-token'));
+    const dumps = (profile.collectors['dump'] as DumpCollector).dumps;
+    expect(dumps).toHaveLength(1);
+    expect(dumps[0]?.label).toBe('user');
+    expect(dumps[0]?.value).toEqual({
+      t: 'object',
+      props: { user: 'ada', password: { t: 'redacted' } },
+    });
+    expect(dumps[0]?.origin?.file).toMatch(/http\.test\.ts$/);
+    const section = profile.spans.find((span) => span.name === 'compute');
+    expect(section?.category).toBe('section');
+    expect(section?.duration).toBeGreaterThanOrEqual(4);
+  });
+
+  it('keeps the size of a binary body but not its bytes', async () => {
+    const response = await fetch(`${app.url}/binary`);
+    await response.arrayBuffer();
+    const profile = await waitForProfile(storage, response.headers.get('x-debug-token'));
+    expect((profile.collectors['request'] as RequestCollector).response?.body).toEqual({
+      contentType: 'image/png',
+      size: 100,
+      truncated: false,
+      omitted: 'binary',
+    });
+  });
+
+  it('marks the response of a request the client gave up on', async () => {
+    const token = await new Promise<string | null>((resolve) => {
+      const url = new URL(`${app.url}/hang`);
+      const request = httpRequest({ host: '127.0.0.1', port: url.port, path: '/hang' });
+      request.on('error', () => {});
+      request.end();
+      setTimeout(() => {
+        request.destroy();
+        resolve(null);
+      }, 50);
+    });
+    expect(token).toBeNull();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    const [header] = await storage.list({ urlContains: '/hang' });
+    const profile = await waitForProfile(storage, header?.token ?? null);
+    expect((profile.collectors['request'] as RequestCollector).response?.aborted).toBe(true);
+  });
+
+  it('records nothing outside a request', () => {
+    expect(currentToken()).toBeUndefined();
+    expect(() => dump('nowhere')).not.toThrow();
+    expect(measure('outside', () => 1)).toBe(1);
+  });
+});
