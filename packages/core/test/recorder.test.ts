@@ -306,7 +306,10 @@ describe('Recorder', () => {
 
   it('counts as overhead only the time spent before the response, above a floor', async () => {
     let now = 0;
-    const { recorder, storage } = createTestRecorder({ now: () => now });
+    const { recorder, storage } = createTestRecorder({
+      now: () => now,
+      thresholds: { profilerWarmUpProfiles: 0 },
+    });
     const fast = recorder.open({ type: 'request' });
     fast.addProfilerTime(1);
     now = 2;
@@ -322,5 +325,23 @@ describe('Recorder', () => {
     const stored = await storage.read(slow.token);
     expect(stored?.summary.alerts).toEqual(['profiler-overhead']);
     expect(stored?.alerts[0]?.message).toBe('The profiler took 3 ms of this 10 ms profile.');
+  });
+
+  it('does not report the overhead of the first profiles of a process', async () => {
+    let now = 0;
+    const { recorder, storage } = createTestRecorder({ now: () => now });
+    const tokens: string[] = [];
+    for (let index = 0; index < 4; index++) {
+      const profile = recorder.open({ type: 'request' });
+      profile.addProfilerTime(5);
+      now += 10;
+      profile.end();
+      tokens.push(profile.token);
+    }
+    await recorder.flush();
+    const alerts = await Promise.all(
+      tokens.map(async (token) => (await storage.read(token))?.summary.alerts),
+    );
+    expect(alerts).toEqual([[], [], [], ['profiler-overhead']]);
   });
 });

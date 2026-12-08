@@ -18,6 +18,11 @@ export interface Thresholds {
   readonly profilerOverhead: number;
   /** Profiler time below which the overhead is not reported, whatever its share. */
   readonly profilerOverheadMinMs: number;
+  /**
+   * Profiles of a process whose overhead is not reported: the first requests pay for the
+   * compilation of the profiler's code, which says nothing about its cost afterwards.
+   */
+  readonly profilerWarmUpProfiles: number;
 }
 
 export const DEFAULT_THRESHOLDS: Thresholds = {
@@ -26,6 +31,7 @@ export const DEFAULT_THRESHOLDS: Thresholds = {
   eventLoopBlockMs: 50,
   profilerOverhead: 0.1,
   profilerOverheadMinMs: 2,
+  profilerWarmUpProfiles: 3,
 };
 
 export interface DiagnoseInput {
@@ -36,6 +42,8 @@ export interface DiagnoseInput {
   readonly performance?: PerformanceCollector | undefined;
   /** Collectors that dropped entries, with their counts. */
   readonly dropped?: Readonly<Record<string, number>> | undefined;
+  /** The process is still warming up: the overhead is not reported. */
+  readonly warmingUp?: boolean | undefined;
 }
 
 const MAX_EVIDENCE_ITEMS = 10;
@@ -67,6 +75,7 @@ export function diagnose(
 
   const profilerTimeMs = input.performance?.profilerTimeMs ?? 0;
   if (
+    input.warmingUp !== true &&
     profilerTimeMs >= thresholds.profilerOverheadMinMs &&
     profilerTimeMs > input.durationMs * thresholds.profilerOverhead
   ) {

@@ -192,6 +192,7 @@ export class Recorder {
   readonly #active = new Set<ActiveProfile>();
   readonly #queue: MutableProfile[] = [];
   #writing: Promise<void> | undefined;
+  #built = 0;
 
   constructor(options: RecorderOptions) {
     this.#options = options;
@@ -269,6 +270,11 @@ export class Recorder {
   appInfo(framework: { name: string; version: string } | undefined): AppInfo {
     const app = this.#options.app;
     return framework === undefined || app.framework !== undefined ? app : { ...app, framework };
+  }
+
+  /** Counts the profiles built by this recorder, this one included. @internal */
+  countBuilt(): number {
+    return ++this.#built;
   }
 
   /** @internal */
@@ -683,7 +689,15 @@ export class ActiveProfile {
     // Only the time spent while the profile was open counts: this build runs after the
     // response is sent and adds nothing to the request.
     const alerts: Alert[] = diagnose(
-      { durationMs, db, logs, exception, performance: performanceData, dropped: this.#dropped },
+      {
+        durationMs,
+        db,
+        logs,
+        exception,
+        performance: performanceData,
+        dropped: this.#dropped,
+        warmingUp: this.#recorder.countBuilt() <= this.#recorder.thresholds.profilerWarmUpProfiles,
+      },
       this.#recorder.thresholds,
     );
 
