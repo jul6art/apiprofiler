@@ -9,6 +9,15 @@ import { dump, measure } from '@apiprofiler/node';
 import { PGlite } from '@electric-sql/pglite';
 import { PGLiteSocketServer } from '@electric-sql/pglite-socket';
 import express from 'express';
+import {
+  GraphQLFloat,
+  GraphQLInt,
+  GraphQLList,
+  GraphQLObjectType,
+  GraphQLSchema,
+  GraphQLString,
+  graphql,
+} from 'graphql';
 import nodemailer from 'nodemailer';
 import pg from 'pg';
 
@@ -77,6 +86,7 @@ app.get('/', function home(_request, response) {
 <li><a href="/api/weather">/api/weather</a>: an outgoing call, profiled on both sides</li>
 <li><a href="/api/fail">/api/fail</a>: an error with a cause</li>
 <li><a href="/api/slow">/api/slow</a>: a blocked event loop</li>
+<li><a href="/api/graphql">/api/graphql</a>: a GraphQL query whose resolver runs once per order</li>
 <li><a href="/orders/3/receipt">/orders/3/receipt</a>: a page rendered from a template</li>
 <li><a href="/api/orders/3/confirm">/api/orders/3/confirm</a>: an e-mail, sent nowhere</li>
 <li><a href="/_profiler">/_profiler</a>: the profiler</li>
@@ -112,6 +122,51 @@ app.get('/api/orders/:id', async function showOrder(request, response) {
   });
   dump({ order: rows[0], total, customer: { name: 'Ada', password: 'hunter2' } }, 'order');
   response.json({ ...rows[0], computedTotal: total });
+});
+
+// One client runs one query at a time: resolvers that run together wait their turn.
+let queue = Promise.resolve();
+const serial = (text, values) => {
+  const run = queue.then(() => pool.query(text, values));
+  queue = run.catch(() => {});
+  return run;
+};
+
+// GraphQL: each order's items come from a resolver of their own, one query per order.
+const Item = new GraphQLObjectType({
+  name: 'Item',
+  fields: { name: { type: GraphQLString }, price: { type: GraphQLFloat } },
+});
+const Order = new GraphQLObjectType({
+  name: 'Order',
+  fields: {
+    id: { type: GraphQLInt },
+    customer: { type: GraphQLString },
+    items: {
+      type: new GraphQLList(Item),
+      resolve: async (order) =>
+        (await serial('SELECT name, price FROM items WHERE order_id = $1', [order.id])).rows,
+    },
+  },
+});
+const schema = new GraphQLSchema({
+  query: new GraphQLObjectType({
+    name: 'Query',
+    fields: {
+      orders: {
+        type: new GraphQLList(Order),
+        resolve: async () => (await serial('SELECT * FROM orders ORDER BY id')).rows,
+      },
+    },
+  }),
+});
+
+app.get('/api/graphql', async function graphqlEndpoint(request, response) {
+  const source =
+    typeof request.query.query === 'string'
+      ? request.query.query
+      : 'query Orders { orders { id customer items { name price } } }';
+  response.json(await graphql({ schema, source }));
 });
 
 app.get('/orders/:id/receipt', async function receipt(request, response) {
