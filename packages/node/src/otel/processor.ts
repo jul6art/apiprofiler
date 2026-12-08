@@ -58,6 +58,11 @@ export class ProfileSpanProcessor implements SpanProcessor {
     return this.#spans.get(spanId)?.profile ?? undefined;
   }
 
+  /** The profile a span of this process belongs to, if any. */
+  profileOfSpan(spanId: string): ActiveProfile | undefined {
+    return this.#spans.get(spanId)?.profile ?? undefined;
+  }
+
   /** Names of the open spans of a profile. */
   openSpans(profile: ActiveProfile): string[] {
     const names: string[] = [];

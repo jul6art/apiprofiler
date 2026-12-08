@@ -7,6 +7,7 @@ import type {
   DbCollector,
   ExceptionCollector,
   HttpClientCollector,
+  LogsCollector,
   Profile,
 } from '@apiprofiler/core';
 import { FileStorage, REDACTED } from '@apiprofiler/core';
@@ -104,6 +105,18 @@ describe('the preload', () => {
     const [query] = (profile.collectors['db'] as DbCollector).queries;
     expect(query?.error).toMatch(/missing_table/);
     expect(profile.summary).toMatchObject({ status: 500, alerts: ['error-log'] });
+  });
+
+  it('records the logs of pino, winston and bunyan', async () => {
+    const profile = await read(storage, tokens['/logs']);
+    const entries = (profile.collectors['logs'] as LogsCollector).entries;
+    expect(entries.map((entry) => [entry.source, entry.level, entry.message])).toEqual([
+      ['pino', 'warn', 'pino says the stock is low'],
+      ['winston', 'error', 'winston says the payment failed'],
+      ['bunyan', 'info', 'bunyan says hello'],
+    ]);
+    expect(entries[0]?.context).toEqual([{ t: 'object', props: { orderId: 7 } }]);
+    expect(profile.summary.counts).toMatchObject({ logErrors: 1, logWarnings: 1 });
   });
 
   it('writes the open profiles of a process that crashes', async () => {

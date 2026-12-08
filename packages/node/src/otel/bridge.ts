@@ -1,18 +1,23 @@
 import type { IncomingMessage } from 'node:http';
-import { context, propagation, trace } from '@opentelemetry/api';
+import { context, logs, propagation, trace } from '@opentelemetry/api';
 import { AsyncLocalStorageContextManager } from '@opentelemetry/context-async-hooks';
 import { W3CTraceContextPropagator } from '@opentelemetry/core';
 import type { Instrumentation } from '@opentelemetry/instrumentation';
 import { registerInstrumentations } from '@opentelemetry/instrumentation';
+import { BunyanInstrumentation } from '@opentelemetry/instrumentation-bunyan';
 import { HttpInstrumentation } from '@opentelemetry/instrumentation-http';
 import { MongoDBInstrumentation } from '@opentelemetry/instrumentation-mongodb';
 import { MySQL2Instrumentation } from '@opentelemetry/instrumentation-mysql2';
 import { PgInstrumentation } from '@opentelemetry/instrumentation-pg';
+import { PinoInstrumentation } from '@opentelemetry/instrumentation-pino';
 import { UndiciInstrumentation } from '@opentelemetry/instrumentation-undici';
+import { WinstonInstrumentation } from '@opentelemetry/instrumentation-winston';
+import { LoggerProvider } from '@opentelemetry/sdk-logs';
 import { TracerProvider } from '@opentelemetry/sdk-trace';
 import { isIgnored } from '../options.ts';
 import type { Runtime } from '../runtime.ts';
 import { useProcessor, warnOnForeignProvider } from './attach.ts';
+import { ProfileLogProcessor } from './logs.ts';
 import { ProfileSpanProcessor } from './processor.ts';
 import { LINKED_LINK_ATTRIBUTE, LINKED_TOKEN_ATTRIBUTE, rawHeader } from './spans.ts';
 
@@ -33,6 +38,11 @@ export function installBridge(runtime: Runtime): boolean {
   context.setGlobalContextManager(new AsyncLocalStorageContextManager().enable());
   propagation.setGlobalPropagator(new W3CTraceContextPropagator());
 
+  // The logging libraries' records reach the profile through a logger provider; when the
+  // application has its own, its logs stay where they were.
+  logs.setGlobalLoggerProvider(
+    new LoggerProvider({ processors: [new ProfileLogProcessor(runtime, processor)] }),
+  );
   useProcessor(runtime, processor, 'opentelemetry');
   warnOnForeignProvider(runtime);
 
@@ -72,6 +82,11 @@ function instrumentations(runtime: Runtime): Instrumentation[] {
     new PgInstrumentation({ enhancedDatabaseReporting: true }),
     new MySQL2Instrumentation(),
     new MongoDBInstrumentation(),
+    // Records go to the profile; correlation is off, so the application's own log output is
+    // written exactly as before.
+    new PinoInstrumentation({ disableLogCorrelation: true }),
+    new WinstonInstrumentation({ disableLogCorrelation: true }),
+    new BunyanInstrumentation({ disableLogCorrelation: true }),
   ];
 }
 
