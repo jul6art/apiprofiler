@@ -11,6 +11,7 @@ import {
   getConfig,
   getPanel,
   getProfile,
+  getRoutes,
   getTimeline,
   listProfiles,
   search,
@@ -217,6 +218,18 @@ export function createProfilerMcpServer(options: McpServerOptions): McpServer {
     },
     async (input) =>
       toolResult(await waitForProfile(storage, input as Parameters<typeof waitForProfile>[1])),
+  );
+
+  server.registerTool(
+    'get_routes',
+    {
+      title: 'Read the route table',
+      description:
+        "The application's routes: method, path and handler, optionally filtered by a text.",
+      inputSchema: z.object({ filter: z.string().optional() }),
+      annotations: READ_ONLY,
+    },
+    async (input) => toolResult(await getRoutes(storage, input)),
   );
 
   server.registerTool(

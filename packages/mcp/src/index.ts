@@ -13,6 +13,7 @@ export {
   getConfig,
   getPanel,
   getProfile,
+  getRoutes,
   getTimeline,
   listProfiles,
   MAX_DATA_CHARACTERS,

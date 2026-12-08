@@ -6,6 +6,7 @@ import {
   getConfig,
   getPanel,
   getProfile,
+  getRoutes,
   getTimeline,
   listProfiles,
   MAX_DATA_CHARACTERS,
@@ -288,5 +289,17 @@ describe('compare_profiles', () => {
     expect(
       await compareProfiles(storage, { base: '00000000000000', head: tokens.orders }),
     ).toMatchObject({ isError: true, message: expect.stringMatching(/^Base: /) });
+  });
+});
+
+describe('get_routes', () => {
+  it('reads the route table of the latest profile that holds one', async () => {
+    const { storage, tokens } = await seededStorage();
+    const all = await getRoutes(storage, {});
+    expect(all.message).toBe(
+      `2 of the 2 routes of the application, from profile ${tokens.orders}.`,
+    );
+    const pay = await getRoutes(storage, { filter: 'POST' });
+    expect(pay.data['routes']).toEqual([{ method: 'POST', path: '/api/pay', handler: 'pay' }]);
   });
 });

@@ -40,6 +40,7 @@ describe('the MCP server over HTTP', () => {
       'get_config',
       'get_panel',
       'get_profile',
+      'get_routes',
       'get_timeline',
       'list_profiles',
       'search',

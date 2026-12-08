@@ -413,6 +413,36 @@ export async function compareProfiles(
   return bounded({ message: `${parts.join('; ')}.`, data });
 }
 
+/** The application's route table, from the latest profile that holds it. */
+export async function getRoutes(
+  storage: ProfileStorage,
+  input: { readonly filter?: string | undefined },
+): Promise<ToolAnswer> {
+  for (const header of await storage.list({ limit: 20 })) {
+    const profile = await storage.read(header.token);
+    const routing = profile?.collectors['routing'] as
+      | { routes?: { method: string; path: string; handler: string }[] }
+      | undefined;
+    if (routing?.routes === undefined) continue;
+    const text = input.filter?.trim().toLowerCase() ?? '';
+    const routes = routing.routes.filter(
+      (route) =>
+        text === '' ||
+        `${route.method} ${route.path} ${route.handler}`.toLowerCase().includes(text),
+    );
+    return bounded({
+      message: `${routes.length} of the ${routing.routes.length} routes of the application, from profile ${header.token}.`,
+      data: { routes },
+    });
+  }
+  return {
+    message:
+      "No profile holds the route table: send a request to the application (its adapter reads the table; Hono's cannot).",
+    data: {},
+    isError: true,
+  };
+}
+
 /** A profile by token or `latest`, waiting a little for a token that is being written. */
 async function find(storage: ProfileStorage, token: string): Promise<Profile | string> {
   if (token === 'latest') {

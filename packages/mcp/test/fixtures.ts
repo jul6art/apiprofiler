@@ -31,6 +31,10 @@ export async function seededStorage(): Promise<{
   const orders = recorder.open({ type: 'request' });
   orders.setRequest({ method: 'GET', url: '/api/orders', headers: { host: 'localhost:3000' } });
   orders.setRoute('/api/orders', 'listOrders');
+  orders.routes = [
+    { method: 'GET', path: '/api/orders', handler: 'listOrders' },
+    { method: 'POST', path: '/api/pay', handler: 'pay' },
+  ];
   orders.addSpan({
     id: 'root',
     parentId: null,
