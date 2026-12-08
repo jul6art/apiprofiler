@@ -20,8 +20,10 @@ import {
   GraphQLString,
   graphql,
 } from 'graphql';
+import i18next from 'i18next';
 import nodemailer from 'nodemailer';
 import pg from 'pg';
+import { createActor, createMachine } from 'xstate';
 
 const db = await PGlite.create();
 const socket = new PGLiteSocketServer({ db, port: 0, host: '127.0.0.1' });
@@ -55,6 +57,27 @@ for (let order = 1; order <= 8; order++) {
 const orders = new EventEmitter();
 watchEvents(orders, { name: 'orders' });
 orders.on('order.confirmed', (order) => console.log(`order ${order.id} confirmed`));
+
+// The texts of the e-mails, in French with English as the fallback; one key is missing on purpose.
+await i18next.init({
+  lng: 'fr',
+  fallbackLng: 'en',
+  resources: {
+    en: { translation: { subject: 'Your order #{{id}}', thanks: 'Thank you, {{name}}' } },
+    fr: { translation: { subject: 'Votre commande n°{{id}}' } },
+  },
+});
+
+// The life of an order, a state machine: the workflow panel shows its transitions.
+const orderFlow = createMachine({
+  id: 'order',
+  initial: 'placed',
+  states: {
+    placed: { on: { CONFIRM: 'confirmed' } },
+    confirmed: { on: { NOTIFY: 'notified' } },
+    notified: { type: 'final' },
+  },
+});
 
 // Nothing leaves the machine: the JSON transport builds the message and sends it nowhere.
 const mailer = nodemailer.createTransport({ jsonTransport: true });
@@ -131,7 +154,7 @@ app.get('/', function home(_request, response) {
 <li><a href="/api/slow">/api/slow</a>: a blocked event loop</li>
 <li><a href="/api/graphql">/api/graphql</a>: a GraphQL query whose resolver runs once per order</li>
 <li><a href="/orders/3/receipt">/orders/3/receipt</a>: a page rendered from a template</li>
-<li><a href="/api/orders/3/confirm">/api/orders/3/confirm</a>: an e-mail, sent nowhere</li>
+<li><a href="/api/orders/3/confirm">/api/orders/3/confirm</a>: an e-mail, sent nowhere, its texts translated (one missing), and the order's state machine</li>
 <li><a href="/api/summaries">/api/summaries</a>: a language model asked once per order</li>
 <li><a href="/api/assistant">/api/assistant</a>: a streamed answer of a language model</li>
 <li><a href="/_profiler">/_profiler</a>: the profiler</li>
@@ -221,20 +244,24 @@ app.get('/orders/:id/receipt', async function receipt(request, response) {
 app.get('/api/orders/:id/confirm', async function confirmOrder(request, response) {
   const { rows } = await pool.query('SELECT * FROM orders WHERE id = $1', [request.params.id]);
   const order = rows[0];
+  const flow = createActor(orderFlow).start();
+  flow.send({ type: 'CONFIRM' });
   const info = await mailer.sendMail({
     from: 'Shop demo <shop@example.test>',
     to: `${order.customer.replace(' ', '.')}@example.test`,
-    subject: `Your order #${order.id}`,
+    subject: i18next.t('subject', { id: order.id }),
     text: `Thank you for your order #${order.id}. Total: ${order.total} EUR.`,
     html: `<div style="font-family: system-ui, sans-serif; max-width: 480px; margin: 24px auto">
-  <h1 style="color: #3b5bfd; font-size: 22px">Thank you, ${order.customer}</h1>
+  <h1 style="color: #3b5bfd; font-size: 22px">${i18next.t('thanks', { name: order.customer })}</h1>
+  <p>${i18next.t('delivery.eta')}</p>
   <p>Your order <b>#${order.id}</b> is on its way.</p>
   <p style="padding: 12px; background: #f4f4f0; border-radius: 8px">Total: <b>${order.total} EUR</b></p>
 </div>`,
     attachments: [{ filename: `invoice-${order.id}.txt`, content: `Order ${order.id}` }],
   });
+  flow.send({ type: 'NOTIFY' });
   orders.emit('order.confirmed', order);
-  response.json({ sent: info.messageId });
+  response.json({ sent: info.messageId, state: flow.getSnapshot().value });
 });
 
 app.post('/api/orders', async function createOrder(request, response) {
