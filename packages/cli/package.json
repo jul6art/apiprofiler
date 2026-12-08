@@ -1,7 +1,7 @@
 {
   "name": "@apiprofiler/cli",
   "version": "0.0.2",
-  "description": "Command line of apiprofiler, a per-request profiler for JavaScript backends. Work in progress.",
+  "description": "Command line of apiprofiler, a per-request profiler for JavaScript backends: apiprofiler dev, init and mcp. Work in progress.",
   "keywords": [
     "profiler",
     "web-profiler",
@@ -24,12 +24,19 @@
   },
   "license": "MIT",
   "author": "Jul6art",
+  "type": "module",
   "bin": {
     "apiprofiler": "bin/apiprofiler.js"
   },
   "files": [
-    "bin"
+    "bin",
+    "dist"
   ],
+  "dependencies": {
+    "@apiprofiler/core": "0.0.0",
+    "@apiprofiler/mcp": "0.0.0",
+    "@apiprofiler/node": "0.0.0"
+  },
   "engines": {
     "node": ">=22.15.0"
   },

@@ -1,0 +1,110 @@
+import { spawn } from 'node:child_process';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { describe, expect, it } from 'vitest';
+import { nodeOptions } from '../src/dev.ts';
+
+const BIN = fileURLToPath(new URL('../bin/apiprofiler.js', import.meta.url));
+
+function run(
+  args: string[],
+  options: { cwd?: string; env?: NodeJS.ProcessEnv } = {},
+): Promise<{ code: number | null; stdout: string; stderr: string }> {
+  const child = spawn(process.execPath, [BIN, ...args], {
+    cwd: options.cwd,
+    env: { ...process.env, ...options.env },
+  });
+  let stdout = '';
+  let stderr = '';
+  child.stdout.on('data', (chunk) => {
+    stdout += String(chunk);
+  });
+  child.stderr.on('data', (chunk) => {
+    stderr += String(chunk);
+  });
+  return new Promise((resolve) => child.on('close', (code) => resolve({ code, stdout, stderr })));
+}
+
+describe('apiprofiler dev', () => {
+  it('adds the preload to NODE_OPTIONS once', () => {
+    expect(nodeOptions(undefined, ['--import=x', '--enable-source-maps'])).toBe(
+      '--import=x --enable-source-maps',
+    );
+    expect(
+      nodeOptions('--max-old-space-size=4096 --import=x', ['--import=x', '--enable-source-maps']),
+    ).toBe('--max-old-space-size=4096 --import=x --enable-source-maps');
+  });
+
+  it('starts the command with the profiler running, and returns its exit code', async () => {
+    const check =
+      "process.stdout.write(String(globalThis[Symbol.for('apiprofiler.runtime')] !== undefined)); process.exit(3)";
+    const result = await run(['dev', '--', process.execPath, '-e', check], {
+      env: { APIPROFILER_DIR: join(tmpdir(), 'apiprofiler-cli-dev') },
+    });
+    expect(result.stdout).toBe('true');
+    expect(result.code).toBe(3);
+  }, 30_000);
+});
+
+describe('apiprofiler init', () => {
+  it('sets an Express project up', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'apiprofiler-init-'));
+    try {
+      await writeFile(
+        join(root, 'package.json'),
+        JSON.stringify(
+          {
+            name: 'demo',
+            type: 'module',
+            scripts: { dev: 'node server.js' },
+            dependencies: { express: '^5.0.0' },
+          },
+          null,
+          2,
+        ),
+      );
+      await writeFile(
+        join(root, 'server.js'),
+        "import express from 'express';\n\nconst app = express();\napp.listen(3000);\n",
+      );
+      const result = await run(['init', '--yes', '--skip-install'], { cwd: root });
+      expect(result.code).toBe(0);
+      expect(result.stdout).toContain('apiprofiler init: express, npm');
+      expect(result.stdout).toContain('+ app.use(profiler());');
+      expect(await readFile(join(root, 'server.js'), 'utf8')).toBe(
+        "import express from 'express';\nimport { profiler } from '@apiprofiler/express';\n\nconst app = express();\napp.use(profiler());\napp.listen(3000);\n",
+      );
+      expect(JSON.parse(await readFile(join(root, 'package.json'), 'utf8')).scripts.dev).toBe(
+        'apiprofiler dev -- node server.js',
+      );
+      expect(await readFile(join(root, '.gitignore'), 'utf8')).toBe('.apiprofiler/\n');
+      const again = await run(['init', '--yes', '--skip-install'], { cwd: root });
+      expect(again.stdout).toContain('Nothing to change');
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  }, 30_000);
+
+  it('asks before writing when not told --yes', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'apiprofiler-init-'));
+    try {
+      await writeFile(join(root, 'package.json'), '{"name":"demo"}');
+      const result = await run(['init'], { cwd: root });
+      expect(result.code).toBe(1);
+      expect(result.stdout).toContain('Run again with --yes');
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  }, 30_000);
+});
+
+describe('apiprofiler', () => {
+  it('prints its help and refuses unknown commands', async () => {
+    expect((await run(['--help'])).stdout).toContain('apiprofiler dev -- <command>');
+    const unknown = await run(['nope']);
+    expect(unknown.code).toBe(2);
+    expect(unknown.stderr).toContain('Unknown command: nope');
+  });
+});

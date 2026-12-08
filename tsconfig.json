@@ -55,6 +55,12 @@
     },
     {
       "path": "packages/hono/test"
+    },
+    {
+      "path": "packages/cli"
+    },
+    {
+      "path": "packages/cli/test"
     }
   ]
 }

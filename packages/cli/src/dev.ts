@@ -1,0 +1,65 @@
+import { spawn } from 'node:child_process';
+
+/** The Node options that load the profiler before the application. */
+export function preloadOptions(
+  register: string = import.meta.resolve('@apiprofiler/node/register'),
+): string[] {
+  return [`--import=${register}`, '--enable-source-maps'];
+}
+
+/** NODE_OPTIONS with the preload added once, keeping what was there. */
+export function nodeOptions(
+  current: string | undefined,
+  options: readonly string[] = preloadOptions(),
+): string {
+  const existing = (current ?? '').trim();
+  const missing = options.filter((option) => !existing.split(/\s+/).includes(option));
+  return [existing, ...missing].filter((part) => part !== '').join(' ');
+}
+
+/**
+ * Runs a command with the profiler preloaded in every Node process it starts: the
+ * instrumentations must be in place before the application imports what they observe. Returns
+ * the command's exit code.
+ */
+export function dev(
+  command: readonly string[],
+  env: NodeJS.ProcessEnv = process.env,
+): Promise<number> {
+  const [file, ...args] = command;
+  if (file === undefined) {
+    process.stderr.write(
+      'Usage: apiprofiler dev -- <command>\nFor example: apiprofiler dev -- node --watch src/server.js\n',
+    );
+    return Promise.resolve(2);
+  }
+  const child = spawn(file, args, {
+    stdio: 'inherit',
+    env: { ...env, NODE_OPTIONS: nodeOptions(env['NODE_OPTIONS']) },
+    shell: process.platform === 'win32',
+  });
+  const forward = (signal: NodeJS.Signals) => () => {
+    child.kill(signal);
+  };
+  const signals: NodeJS.Signals[] = ['SIGINT', 'SIGTERM', 'SIGHUP'];
+  const handlers = signals.map((signal) => [signal, forward(signal)] as const);
+  for (const [signal, handler] of handlers) process.on(signal, handler);
+
+  return new Promise((resolve) => {
+    child.on('error', (error) => {
+      process.stderr.write(`apiprofiler: could not start ${file}: ${error.message}\n`);
+      resolve(127);
+    });
+    child.on('exit', (code, signal) => {
+      for (const [name, handler] of handlers) process.off(name, handler);
+      resolve(code ?? (signal === null ? 1 : 128 + (signalNumbers[signal] ?? 0)));
+    });
+  });
+}
+
+const signalNumbers: Partial<Record<NodeJS.Signals, number>> = {
+  SIGHUP: 1,
+  SIGINT: 2,
+  SIGTERM: 15,
+  SIGKILL: 9,
+};

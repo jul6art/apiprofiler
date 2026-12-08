@@ -1,0 +1,219 @@
+import { describe, expect, it } from 'vitest';
+import type { Manifest, Project, ProjectFiles } from '../src/init.ts';
+import { candidateFiles, detectFramework, diffOf, planInit } from '../src/init.ts';
+
+function project(manifest: Manifest, manager: Project['manager'] = 'npm'): Project {
+  return {
+    root: '/app',
+    manifest,
+    manifestText: `${JSON.stringify(manifest, null, 2)}\n`,
+    manager,
+    framework: detectFramework(manifest),
+  };
+}
+
+function files(contents: Record<string, string>, folders: string[] = []): ProjectFiles {
+  return {
+    read: (path) => contents[path],
+    exists: (path) => path in contents || folders.includes(path),
+  };
+}
+
+const changed = (plan: ReturnType<typeof planInit>, path: string): string | undefined =>
+  plan.changes.find((change) => change.path === path)?.after;
+
+describe('apiprofiler init', () => {
+  it('adds the Express adapter right after the app is created, and its import after the others', () => {
+    const source = [
+      "import express from 'express';",
+      "import { router } from './routes.js';",
+      '',
+      'const app = express();',
+      'app.use(express.json());',
+      "app.use('/api', router);",
+      '',
+    ].join('\n');
+    const plan = planInit(
+      project({
+        type: 'module',
+        dependencies: { express: '^5' },
+        scripts: { dev: 'node --watch src/server.js' },
+      }),
+      files({ 'src/server.js': source }),
+    );
+    expect(changed(plan, 'src/server.js')).toBe(
+      [
+        "import express from 'express';",
+        "import { router } from './routes.js';",
+        "import { profiler } from '@apiprofiler/express';",
+        '',
+        'const app = express();',
+        'app.use(profiler());',
+        'app.use(express.json());',
+        "app.use('/api', router);",
+        '',
+      ].join('\n'),
+    );
+    expect(JSON.parse(changed(plan, 'package.json') ?? '{}').scripts.dev).toBe(
+      'apiprofiler dev -- node --watch src/server.js',
+    );
+    expect(plan.install).toEqual([
+      ['npm', 'install', '--save-dev', '@apiprofiler/cli'],
+      ['npm', 'install', '@apiprofiler/express'],
+    ]);
+  });
+
+  it('writes a require in a CommonJS file and registers the Fastify plugin after a multi-line creation', () => {
+    const source = [
+      "'use strict';",
+      "const Fastify = require('fastify');",
+      'const server = Fastify({',
+      '  logger: true,',
+      '});',
+      "server.get('/', async () => 'ok');",
+    ].join('\n');
+    const plan = planInit(
+      project({ dependencies: { fastify: '^5' }, scripts: { start: 'node index.js' } }, 'pnpm'),
+      files({ 'index.js': source }),
+    );
+    expect(changed(plan, 'index.js')).toBe(
+      [
+        "'use strict';",
+        "const Fastify = require('fastify');",
+        "const { profiler } = require('@apiprofiler/fastify');",
+        'const server = Fastify({',
+        '  logger: true,',
+        '});',
+        'server.register(profiler);',
+        "server.get('/', async () => 'ok');",
+      ].join('\n'),
+    );
+    expect(JSON.parse(changed(plan, 'package.json') ?? '{}').scripts).toEqual({
+      start: 'node index.js',
+      dev: 'apiprofiler dev -- node index.js',
+    });
+    expect(plan.install[0]).toEqual(['pnpm', 'add', '-D', '@apiprofiler/cli']);
+  });
+
+  it('imports the NestJS module into the root module', () => {
+    const source = [
+      "import { Module } from '@nestjs/common';",
+      "import { UsersModule } from './users/users.module';",
+      '',
+      '@Module({',
+      '  imports: [UsersModule],',
+      '  controllers: [],',
+      '})',
+      'export class AppModule {}',
+    ].join('\n');
+    const plan = planInit(
+      project({
+        dependencies: { '@nestjs/core': '^11', '@nestjs/common': '^11' },
+        scripts: { dev: 'nest start --watch' },
+      }),
+      files({ 'src/app.module.ts': source }),
+    );
+    expect(changed(plan, 'src/app.module.ts')).toContain(
+      '  imports: [ProfilerModule.forRoot(), UsersModule],',
+    );
+    expect(changed(plan, 'src/app.module.ts')).toContain(
+      "import { UsersModule } from './users/users.module';\nimport { ProfilerModule } from '@apiprofiler/nestjs';",
+    );
+  });
+
+  it('adds an imports list to a NestJS module that has none', () => {
+    const plan = planInit(
+      project({ dependencies: { '@nestjs/core': '^11' } }),
+      files({
+        'src/app.module.ts':
+          "import { Module } from '@nestjs/common';\n\n@Module({\n  controllers: [],\n})\nexport class AppModule {}\n",
+      }),
+    );
+    expect(changed(plan, 'src/app.module.ts')).toContain(
+      '@Module({\n  imports: [ProfilerModule.forRoot()],\n  controllers: [],',
+    );
+  });
+
+  it('adds the Hono middleware to a typed app', () => {
+    const plan = planInit(
+      project({ type: 'module', dependencies: { hono: '^4' } }),
+      files({
+        'src/index.ts':
+          "import { Hono } from 'hono';\nconst app = new Hono<{ Bindings: Env }>();\napp.get('/', (c) => c.text('ok'));\n",
+      }),
+    );
+    expect(changed(plan, 'src/index.ts')).toBe(
+      "import { Hono } from 'hono';\nimport { profiler } from '@apiprofiler/hono';\nconst app = new Hono<{ Bindings: Env }>();\napp.use(profiler());\napp.get('/', (c) => c.text('ok'));\n",
+    );
+  });
+
+  it('ignores the profiles in git, and registers the MCP server for the agents found', () => {
+    const plan = planInit(
+      project({ dependencies: {} }),
+      files({ '.gitignore': 'node_modules', '.vscode/mcp.json': '{"servers":{"other":{}}}' }, [
+        '.vscode',
+        '.cursor',
+      ]),
+    );
+    expect(changed(plan, '.gitignore')).toBe('node_modules\n.apiprofiler/\n');
+    expect(JSON.parse(changed(plan, '.mcp.json') ?? '{}')).toEqual({
+      mcpServers: { apiprofiler: { command: 'npx', args: ['apiprofiler', 'mcp'] } },
+    });
+    expect(JSON.parse(changed(plan, '.vscode/mcp.json') ?? '{}')).toEqual({
+      servers: {
+        other: {},
+        apiprofiler: { type: 'stdio', command: 'npx', args: ['apiprofiler', 'mcp'] },
+      },
+    });
+    expect(changed(plan, '.cursor/mcp.json')).toBeDefined();
+    expect(plan.notes[0]).toMatch(/generic mode/);
+  });
+
+  it('changes nothing twice', () => {
+    const manifest = {
+      dependencies: { express: '^5', '@apiprofiler/express': '0.1.0' },
+      devDependencies: { '@apiprofiler/cli': '0.1.0' },
+      scripts: { dev: 'apiprofiler dev -- node app.js' },
+    };
+    const plan = planInit(
+      project(manifest),
+      files({
+        'app.js':
+          "const express = require('express');\nconst { profiler } = require('@apiprofiler/express');\nconst app = express();\napp.use(profiler());\n",
+        '.gitignore': 'node_modules/\n.apiprofiler/\n',
+        '.mcp.json': '{"mcpServers":{"apiprofiler":{}}}',
+      }),
+    );
+    expect(plan.changes).toEqual([]);
+    expect(plan.install).toEqual([]);
+  });
+
+  it('says what it could not do', () => {
+    const plan = planInit(project({ dependencies: { express: '^5' } }), files({}));
+    expect(
+      plan.notes.some((note) =>
+        note.startsWith('Could not find where the express application is created'),
+      ),
+    ).toBe(true);
+  });
+
+  it('looks first at the files the scripts name', () => {
+    expect(
+      candidateFiles({
+        scripts: { dev: 'tsx watch ./apps/api/main.ts' },
+        main: 'lib/index.js',
+      }).slice(0, 2),
+    ).toEqual(['apps/api/main.ts', 'lib/index.js']);
+  });
+
+  it('shows a change as a short diff', () => {
+    expect(
+      diffOf({
+        path: 'a',
+        before: 'one\ntwo\nthree\nfour',
+        after: 'one\ntwo\nadded\nthree\nfour',
+        reason: '',
+      }),
+    ).toBe('  one\n  two\n+ added\n  three\n  four');
+  });
+});
