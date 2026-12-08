@@ -1,6 +1,6 @@
 {
   "name": "@apiprofiler/create",
-  "version": "0.0.1",
+  "version": "0.0.2",
   "description": "Sets up apiprofiler in a project: npm init @apiprofiler. Work in progress.",
   "keywords": [
     "profiler",
