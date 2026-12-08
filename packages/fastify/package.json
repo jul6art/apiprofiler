@@ -1,6 +1,6 @@
 {
   "name": "@apiprofiler/fastify",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "Fastify adapter of apiprofiler, a per-request profiler for JavaScript backends: route, handler, errors, and the profiler UI under /_profiler. Work in progress.",
   "keywords": [
     "profiler",
@@ -33,8 +33,8 @@
     "dist"
   ],
   "dependencies": {
-    "@apiprofiler/core": "0.0.0",
-    "@apiprofiler/node": "0.0.0",
+    "@apiprofiler/core": "0.1.0",
+    "@apiprofiler/node": "0.1.0",
     "fastify-plugin": "^6.0.1"
   },
   "peerDependencies": {

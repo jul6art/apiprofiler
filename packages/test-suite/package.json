@@ -12,6 +12,6 @@
     }
   },
   "dependencies": {
-    "@apiprofiler/core": "0.0.0"
+    "@apiprofiler/core": "0.1.0"
   }
 }

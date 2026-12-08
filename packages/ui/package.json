@@ -1,6 +1,6 @@
 {
   "name": "@apiprofiler/ui",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "Web UI of apiprofiler, a per-request profiler for JavaScript backends: profile list, panels and timeline, precompiled and served locally. Work in progress.",
   "keywords": [
     "profiler",
@@ -39,6 +39,6 @@
     "access": "public"
   },
   "dependencies": {
-    "@apiprofiler/core": "0.0.0"
+    "@apiprofiler/core": "0.1.0"
   }
 }

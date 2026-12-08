@@ -1,6 +1,6 @@
 {
   "name": "@apiprofiler/mcp",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "MCP server of apiprofiler, a per-request profiler for JavaScript backends: coding agents read the same profiles as the developer, over stdio or HTTP. Work in progress.",
   "keywords": [
     "mcp",
@@ -38,7 +38,7 @@
     "access": "public"
   },
   "dependencies": {
-    "@apiprofiler/core": "0.0.0",
+    "@apiprofiler/core": "0.1.0",
     "@modelcontextprotocol/server": "^2.4.0",
     "zod": "^4.6.7"
   }
