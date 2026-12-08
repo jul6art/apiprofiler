@@ -31,3 +31,26 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run check
+
+  bench:
+    name: Latency bench
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      # Shared runners are noisy: the job fails on a gross regression only (the profiler more
+      # than doubling the latency); the figures go to the run's summary.
+      - run: |
+          set +e
+          node bench/latency.mjs --requests 600 --max-overhead 100 > bench.txt
+          status=$?
+          cat bench.txt
+          { echo '```'; cat bench.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          exit $status
