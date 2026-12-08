@@ -579,7 +579,7 @@ function contentMatches(
 ): { in: string; excerpt: string }[] {
   const found: { in: string; excerpt: string }[] = [];
   const check = (scope: string, text: string | undefined): void => {
-    if (text !== undefined && text.toLowerCase().includes(needle))
+    if (text?.toLowerCase().includes(needle))
       found.push({ in: scope, excerpt: excerpt(text, needle) });
   };
   if (scopes.has('exception')) {
