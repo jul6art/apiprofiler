@@ -4,7 +4,7 @@
 // writing the profile) out of the next one, as in development. The app is the shop demo
 // (Express and Postgres), or a small one on Fastify, NestJS or Hono, its data in memory. Usage:
 //   node bench/latency.mjs [--app shop|fastify|nestjs|hono] [--requests 1500] [--pause 2]
-//     [--max-overhead 5]
+//     [--max-overhead 5] [--max-added-ms 0]
 import { spawn } from 'node:child_process';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -18,6 +18,9 @@ const { values } = parseArgs({
     warmup: { type: 'string', default: '300' },
     pause: { type: 'string', default: '2' },
     'max-overhead': { type: 'string', default: '5' },
+    // A share of a sub-millisecond request swings with the machine's noise: with this set, a path
+    // fails only when the profiler also adds more than this many milliseconds.
+    'max-added-ms': { type: 'string', default: '0' },
     app: { type: 'string', default: 'shop' },
   },
 });
@@ -51,6 +54,7 @@ if (APP === undefined) {
 const REQUESTS = Number(values.requests);
 const WARMUP = Number(values.warmup);
 const MAX_OVERHEAD = Number(values['max-overhead']);
+const MAX_ADDED_MS = Number(values['max-added-ms']);
 const PAUSE = Number(values.pause);
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const root = fileURLToPath(new URL('..', import.meta.url));
@@ -168,5 +172,12 @@ for (const row of results) {
   );
 }
 const worst = Math.max(...results.map((row) => row.overhead));
-console.log(`\nWorst median overhead: ${worst.toFixed(1)} % (target: under ${MAX_OVERHEAD} %).`);
-process.exitCode = worst > MAX_OVERHEAD ? 1 : 0;
+const added = (row) => row.profiled.median - row.baseline.median;
+const failing = results.filter((row) => row.overhead > MAX_OVERHEAD && added(row) > MAX_ADDED_MS);
+console.log(
+  `\nWorst median overhead: ${worst.toFixed(1)} % (target: under ${MAX_OVERHEAD} %${MAX_ADDED_MS > 0 ? `, or under ${MAX_ADDED_MS} ms added` : ''}).`,
+);
+for (const row of failing) {
+  console.log(`Over the target: ${row.path}, +${row.overhead.toFixed(1)} %, +${ms(added(row))}.`);
+}
+process.exitCode = failing.length > 0 ? 1 : 0;

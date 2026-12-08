@@ -70,13 +70,14 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run build
-      # Shared runners are noisy: the job fails on a gross regression only (the profiler more
-      # than doubling the latency); the figures go to the run's summary.
+      # Shared runners are noisy: the job fails on a gross regression only, the profiler more than
+      # doubling the latency and adding more than half a millisecond (the small apps answer in
+      # well under one); the figures go to the run's summary.
       - env:
           APP: ${{ matrix.app }}
         run: |
           set +e
-          node bench/latency.mjs --app "$APP" --requests 600 --max-overhead 100 > bench.txt
+          node bench/latency.mjs --app "$APP" --requests 600 --max-overhead 100 --max-added-ms 0.5 > bench.txt
           status=$?
           cat bench.txt
           { echo "### $APP"; echo '```'; cat bench.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
