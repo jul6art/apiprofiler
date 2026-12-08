@@ -1,7 +1,7 @@
 {
   "name": "@apiprofiler/cli",
   "version": "0.1.1",
-  "description": "Command line of apiprofiler, a per-request profiler for JavaScript backends: apiprofiler dev, init and mcp. Work in progress.",
+  "description": "Command line of apiprofiler, a per-request profiler for JavaScript backends: apiprofiler init, dev, run and mcp.",
   "keywords": [
     "profiler",
     "web-profiler",

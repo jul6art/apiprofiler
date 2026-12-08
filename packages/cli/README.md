@@ -10,7 +10,8 @@ backends (Express, Fastify, NestJS, Hono), with a toolbar, a web UI and an MCP s
 ```sh
 npx apiprofiler init                      # adapter, dev script, .gitignore, MCP server, shown before writing
 npx apiprofiler dev -- node src/server.js # run a command with the profiler preloaded
+npx apiprofiler run -- node src/seed.js   # profile a script or a job as a whole, exit code included
 npx apiprofiler mcp                       # serve the profiles to a coding agent over stdio
 ```
 
-Work in progress: nothing is released yet; the published 0.0.x versions only reserve the name.
+Setup, panels and options: the [apiprofiler README](https://github.com/jul6art/apiprofiler#readme).

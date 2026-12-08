@@ -1,7 +1,7 @@
 {
   "name": "@apiprofiler/express",
   "version": "0.1.1",
-  "description": "Express adapter of apiprofiler, a per-request profiler for JavaScript backends: route, handler, errors, and the profiler UI under /_profiler. Work in progress.",
+  "description": "Express adapter of apiprofiler, a per-request profiler for JavaScript backends: route, handler, errors, and the profiler UI under /_profiler.",
   "keywords": [
     "profiler",
     "web-profiler",

@@ -10,4 +10,7 @@ Sets up [apiprofiler](https://github.com/jul6art/apiprofiler) in a project:
 npm init @apiprofiler
 ```
 
-Work in progress: this version only reserves the name.
+It installs `@apiprofiler/cli` as a development dependency with the project's package manager (npm,
+pnpm, Yarn or Bun), then runs `apiprofiler init`, which shows its changes before writing them.
+
+Setup, panels and options: the [apiprofiler README](https://github.com/jul6art/apiprofiler#readme).

@@ -16,4 +16,4 @@ app.use(profiler());
 The adapter adds what only Express knows to each profile (route, handler, parameters, errors passed
 to `next`) and serves the profiler under `/_profiler`. Express 4 and 5.
 
-Work in progress: nothing is released yet.
+Setup, panels and options: the [apiprofiler README](https://github.com/jul6art/apiprofiler#readme).

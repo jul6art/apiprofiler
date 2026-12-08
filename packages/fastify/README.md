@@ -16,4 +16,4 @@ await app.register(profiler);
 The plugin adds what only Fastify knows to each profile (route, handler, parameters, errors) and
 serves the profiler under `/_profiler`. Fastify 5.
 
-Work in progress: nothing is released yet.
+Setup, panels and options: the [apiprofiler README](https://github.com/jul6art/apiprofiler#readme).

@@ -16,4 +16,4 @@ app.use(profiler());
 The middleware adds what only Hono knows to each profile (route, handler, parameters, errors) and
 serves the profiler under `/_profiler`. Hono 4.8 and later, served by `@hono/node-server`.
 
-Work in progress: nothing is released yet.
+Setup, panels and options: the [apiprofiler README](https://github.com/jul6art/apiprofiler#readme).

@@ -1,7 +1,7 @@
 {
   "name": "@apiprofiler/mcp",
   "version": "0.1.1",
-  "description": "MCP server of apiprofiler, a per-request profiler for JavaScript backends: coding agents read the same profiles as the developer, over stdio or HTTP. Work in progress.",
+  "description": "MCP server of apiprofiler, a per-request profiler for JavaScript backends: coding agents read the same profiles as the developer, over stdio or HTTP.",
   "keywords": [
     "mcp",
     "model-context-protocol",

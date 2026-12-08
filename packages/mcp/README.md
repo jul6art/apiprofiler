@@ -12,8 +12,13 @@ JavaScript backends: a coding agent reads the same profiles as the developer.
 - Over stdio, with `npx apiprofiler mcp`: it reads the `.apiprofiler/` folder, so the agent keeps
   the profiles when the application is stopped or has just crashed.
 
-Tools: `list_profiles`, `get_profile`, `get_panel`, `get_timeline`, `search`, `diagnose`,
-`get_config`, `wait_for_profile` and `compare_profiles`. Resources: `apiprofiler://latest`, `apiprofiler://profile/{token}` and
-`apiprofiler://profile/{token}/{panel}`. Everything is read only.
+Tools, all read only: `list_profiles`, `get_profile`, `get_panel`, `get_timeline`, `search`,
+`diagnose`, `get_config`, `get_routes`, `wait_for_profile` and `compare_profiles`. Resources:
+`apiprofiler://latest`, `apiprofiler://profile/{token}` and `apiprofiler://profile/{token}/{panel}`.
 
-Work in progress: nothing is released yet.
+Two action tools come only when they are enabled (`mcp: { actions: true }` in the profiler's
+options, `APIPROFILER_MCP_ACTIONS=1`, or `apiprofiler mcp --actions`): `replay_request` sends a
+recorded request again to the local application, without its cookies and authorization, and
+`explain_query`, over HTTP only, asks PostgreSQL for a recorded query's plan without running it.
+
+Setup, panels and options: the [apiprofiler README](https://github.com/jul6art/apiprofiler#readme).

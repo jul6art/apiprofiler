@@ -1,7 +1,7 @@
 {
   "name": "@apiprofiler/hono",
   "version": "0.1.1",
-  "description": "Hono adapter of apiprofiler, a per-request profiler for JavaScript backends: route, handler, errors, and the profiler UI under /_profiler. Work in progress.",
+  "description": "Hono adapter of apiprofiler, a per-request profiler for JavaScript backends: route, handler, errors, and the profiler UI under /_profiler.",
   "keywords": [
     "profiler",
     "web-profiler",

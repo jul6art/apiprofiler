@@ -17,4 +17,4 @@ export class AppModule {}
 The module adds what only NestJS knows to each profile (route, controller and method, errors) and
 serves the profiler under `/_profiler`. NestJS 10 to 12, on Express or Fastify.
 
-Work in progress: nothing is released yet.
+Setup, panels and options: the [apiprofiler README](https://github.com/jul6art/apiprofiler#readme).
