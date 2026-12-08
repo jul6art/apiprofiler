@@ -1,0 +1,2584 @@
+{
+  "title": "apiprofiler profile, schema version 1",
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false,
+  "definitions": {
+    "Alert": {
+      "additionalProperties": false,
+      "properties": {
+        "code": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/AlertCode"
+            },
+            {
+              "$ref": "#/definitions/CustomAlertCode"
+            }
+          ]
+        },
+        "evidence": {
+          "additionalProperties": {},
+          "description": "The data behind the alert, for instance the repeated query and its count.",
+          "type": "object"
+        },
+        "message": {
+          "description": "A sentence built from the data only: the same profile always gives the same message.",
+          "type": "string"
+        },
+        "origin": {
+          "$ref": "#/definitions/CodeLocation"
+        },
+        "severity": {
+          "$ref": "#/definitions/AlertSeverity"
+        }
+      },
+      "required": [
+        "code",
+        "severity",
+        "message",
+        "evidence"
+      ],
+      "type": "object"
+    },
+    "AlertCode": {
+      "description": "Codes of the alerts raised when a profile is closed.",
+      "enum": [
+        "n+1",
+        "duplicate-query",
+        "slow-query",
+        "resolver-loop",
+        "llm-duplicate",
+        "llm-loop",
+        "missing-translation",
+        "event-loop-blocked",
+        "profiler-overhead",
+        "unhandled-rejection",
+        "error-log",
+        "deprecation",
+        "incomplete"
+      ],
+      "type": "string"
+    },
+    "AlertSeverity": {
+      "enum": [
+        "warning",
+        "error"
+      ],
+      "type": "string"
+    },
+    "AppInfo": {
+      "additionalProperties": false,
+      "properties": {
+        "framework": {
+          "additionalProperties": false,
+          "properties": {
+            "name": {
+              "type": "string"
+            },
+            "version": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "name",
+            "version"
+          ],
+          "type": "object"
+        },
+        "name": {
+          "type": "string"
+        },
+        "pid": {
+          "type": "number"
+        },
+        "runtime": {
+          "additionalProperties": false,
+          "properties": {
+            "name": {
+              "type": "string"
+            },
+            "version": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "name",
+            "version"
+          ],
+          "type": "object"
+        }
+      },
+      "required": [
+        "name",
+        "pid",
+        "runtime"
+      ],
+      "type": "object"
+    },
+    "AttributeValue": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "number"
+        },
+        {
+          "type": "boolean"
+        },
+        {
+          "items": {
+            "type": [
+              "string",
+              "number",
+              "boolean"
+            ]
+          },
+          "type": "array"
+        }
+      ]
+    },
+    "CacheCallRecord": {
+      "additionalProperties": false,
+      "description": "A call to a cache store (Redis, Memcached).",
+      "properties": {
+        "durationMs": {
+          "type": "number"
+        },
+        "error": {
+          "type": "string"
+        },
+        "hit": {
+          "description": "For a read: whether the key was found.",
+          "type": "boolean"
+        },
+        "operation": {
+          "type": "string"
+        },
+        "origin": {
+          "$ref": "#/definitions/CodeLocation",
+          "description": "Where the application made the call."
+        },
+        "spanId": {
+          "type": "string"
+        },
+        "start": {
+          "type": "number"
+        },
+        "statement": {
+          "description": "The command with its key, as the instrumentation reports it (values are not kept).",
+          "type": "string"
+        },
+        "system": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "system",
+        "operation",
+        "start",
+        "durationMs"
+      ],
+      "type": "object"
+    },
+    "CacheCollector": {
+      "additionalProperties": false,
+      "properties": {
+        "calls": {
+          "items": {
+            "$ref": "#/definitions/CacheCallRecord"
+          },
+          "type": "array"
+        },
+        "dropped": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "calls"
+      ],
+      "type": "object"
+    },
+    "CapturedBody": {
+      "additionalProperties": false,
+      "description": "A captured request or response body.",
+      "properties": {
+        "contentType": {
+          "type": "string"
+        },
+        "omitted": {
+          "description": "Why the body was not kept.",
+          "enum": [
+            "binary",
+            "disabled",
+            "unparsable"
+          ],
+          "type": "string"
+        },
+        "size": {
+          "description": "Size in bytes of what went through, including what was not kept.",
+          "type": "number"
+        },
+        "text": {
+          "description": "Text of any other text body, possibly truncated.",
+          "type": "string"
+        },
+        "truncated": {
+          "type": "boolean"
+        },
+        "value": {
+          "description": "Parsed and redacted value of a JSON or form body."
+        }
+      },
+      "required": [
+        "size",
+        "truncated"
+      ],
+      "type": "object"
+    },
+    "CodeLocation": {
+      "additionalProperties": false,
+      "description": "A place in the source code.",
+      "properties": {
+        "column": {
+          "type": "number"
+        },
+        "file": {
+          "type": "string"
+        },
+        "function": {
+          "type": "string"
+        },
+        "line": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "file",
+        "line"
+      ],
+      "type": "object"
+    },
+    "CodeSnippet": {
+      "additionalProperties": false,
+      "properties": {
+        "file": {
+          "type": "string"
+        },
+        "firstLine": {
+          "description": "Line number of `lines[0]`.",
+          "type": "number"
+        },
+        "line": {
+          "type": "number"
+        },
+        "lines": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "file",
+        "firstLine",
+        "line",
+        "lines"
+      ],
+      "type": "object"
+    },
+    "ConfigCollector": {
+      "additionalProperties": false,
+      "properties": {
+        "argv": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "cwd": {
+          "type": "string"
+        },
+        "dependencies": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "Installed versions of the dependencies of the project's `package.json`.",
+          "type": "object"
+        },
+        "env": {
+          "description": "Names of the environment variables; values are never stored.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "execArgv": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "framework": {
+          "additionalProperties": false,
+          "properties": {
+            "name": {
+              "type": "string"
+            },
+            "version": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "name",
+            "version"
+          ],
+          "type": "object"
+        },
+        "mode": {
+          "description": "Collection that is on: `opentelemetry` (preload), `adapter`, `generic`.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "runtime": {
+          "additionalProperties": false,
+          "properties": {
+            "arch": {
+              "type": "string"
+            },
+            "node": {
+              "type": "string"
+            },
+            "platform": {
+              "type": "string"
+            },
+            "v8": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "node",
+            "v8",
+            "platform",
+            "arch"
+          ],
+          "type": "object"
+        }
+      },
+      "required": [
+        "runtime",
+        "env",
+        "dependencies",
+        "execArgv",
+        "argv",
+        "cwd",
+        "mode"
+      ],
+      "type": "object"
+    },
+    "CustomAlertCode": {
+      "description": "The code of an alert a custom collector raises: its name, a slash, its own code.",
+      "type": "string"
+    },
+    "CustomSummary": {
+      "additionalProperties": false,
+      "description": "What a custom collector says of its entries, for the toolbar, the list and the MCP server.",
+      "properties": {
+        "count": {
+          "type": "number"
+        },
+        "label": {
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "DbCollector": {
+      "additionalProperties": false,
+      "properties": {
+        "dropped": {
+          "type": "number"
+        },
+        "queries": {
+          "items": {
+            "$ref": "#/definitions/QueryRecord"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "queries"
+      ],
+      "type": "object"
+    },
+    "DumpCollector": {
+      "additionalProperties": false,
+      "properties": {
+        "dropped": {
+          "type": "number"
+        },
+        "dumps": {
+          "items": {
+            "$ref": "#/definitions/DumpRecord"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "dumps"
+      ],
+      "type": "object"
+    },
+    "DumpRecord": {
+      "additionalProperties": false,
+      "properties": {
+        "label": {
+          "type": "string"
+        },
+        "origin": {
+          "$ref": "#/definitions/CodeLocation"
+        },
+        "start": {
+          "type": "number"
+        },
+        "value": {
+          "$ref": "#/definitions/SerializedValue"
+        }
+      },
+      "required": [
+        "value",
+        "start"
+      ],
+      "type": "object"
+    },
+    "EventLoopBlock": {
+      "additionalProperties": false,
+      "properties": {
+        "durationMs": {
+          "type": "number"
+        },
+        "openSpans": {
+          "description": "Spans open while the loop was blocked: one of them blocked it.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "start": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "start",
+        "durationMs",
+        "openSpans"
+      ],
+      "type": "object"
+    },
+    "EventRecord": {
+      "additionalProperties": false,
+      "description": "An event an application's emitter emitted during the profile, with `watchEvents()`.",
+      "properties": {
+        "durationMs": {
+          "description": "Time spent in the listeners, until the last synchronous one returned.",
+          "type": "number"
+        },
+        "emitter": {
+          "description": "The name given to the emitter, or its class.",
+          "type": "string"
+        },
+        "event": {
+          "type": "string"
+        },
+        "listeners": {
+          "description": "Listeners called; an event nobody listens to has none.",
+          "type": "number"
+        },
+        "origin": {
+          "$ref": "#/definitions/CodeLocation",
+          "description": "Where the application emitted it."
+        },
+        "start": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "emitter",
+        "event",
+        "listeners",
+        "start",
+        "durationMs"
+      ],
+      "type": "object"
+    },
+    "EventsCollector": {
+      "additionalProperties": false,
+      "properties": {
+        "dropped": {
+          "type": "number"
+        },
+        "events": {
+          "items": {
+            "$ref": "#/definitions/EventRecord"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "events"
+      ],
+      "type": "object"
+    },
+    "ExceptionCollector": {
+      "additionalProperties": false,
+      "properties": {
+        "dropped": {
+          "type": "number"
+        },
+        "errors": {
+          "items": {
+            "$ref": "#/definitions/ExceptionRecord"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "errors"
+      ],
+      "type": "object"
+    },
+    "ExceptionDetails": {
+      "additionalProperties": false,
+      "description": "An error and its chain of causes.",
+      "properties": {
+        "cause": {
+          "$ref": "#/definitions/ExceptionDetails"
+        },
+        "code": {
+          "type": "string"
+        },
+        "frames": {
+          "items": {
+            "$ref": "#/definitions/StackFrame"
+          },
+          "type": "array"
+        },
+        "message": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "snippet": {
+          "$ref": "#/definitions/CodeSnippet"
+        },
+        "stack": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "message",
+        "stack",
+        "frames"
+      ],
+      "type": "object"
+    },
+    "ExceptionRecord": {
+      "additionalProperties": false,
+      "properties": {
+        "cause": {
+          "$ref": "#/definitions/ExceptionDetails"
+        },
+        "code": {
+          "type": "string"
+        },
+        "frames": {
+          "items": {
+            "$ref": "#/definitions/StackFrame"
+          },
+          "type": "array"
+        },
+        "message": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "snippet": {
+          "$ref": "#/definitions/CodeSnippet"
+        },
+        "source": {
+          "$ref": "#/definitions/ExceptionSource"
+        },
+        "stack": {
+          "type": "string"
+        },
+        "start": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "frames",
+        "message",
+        "name",
+        "source",
+        "stack",
+        "start"
+      ],
+      "type": "object"
+    },
+    "ExceptionSource": {
+      "enum": [
+        "handler",
+        "uncaught",
+        "unhandled-rejection",
+        "span"
+      ],
+      "type": "string"
+    },
+    "GraphqlCollector": {
+      "additionalProperties": false,
+      "properties": {
+        "dropped": {
+          "type": "number"
+        },
+        "operations": {
+          "items": {
+            "$ref": "#/definitions/GraphqlOperation"
+          },
+          "type": "array"
+        },
+        "resolvers": {
+          "items": {
+            "$ref": "#/definitions/GraphqlResolver"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "operations",
+        "resolvers"
+      ],
+      "type": "object"
+    },
+    "GraphqlOperation": {
+      "additionalProperties": false,
+      "description": "A GraphQL operation executed during the profile.",
+      "properties": {
+        "document": {
+          "description": "The document, its literal values masked.",
+          "type": "string"
+        },
+        "durationMs": {
+          "type": "number"
+        },
+        "errors": {
+          "description": "Messages of the errors of its result.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "name": {
+          "type": "string"
+        },
+        "start": {
+          "type": "number"
+        },
+        "type": {
+          "description": "query, mutation or subscription.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "start",
+        "durationMs",
+        "errors"
+      ],
+      "type": "object"
+    },
+    "GraphqlResolver": {
+      "additionalProperties": false,
+      "description": "A resolver run during the profile; default resolvers, which read a property, are left out.",
+      "properties": {
+        "durationMs": {
+          "type": "number"
+        },
+        "error": {
+          "type": "string"
+        },
+        "field": {
+          "description": "The parent type and the field: `Order.customer`.",
+          "type": "string"
+        },
+        "path": {
+          "description": "The path in the response: `orders.3.customer`.",
+          "type": "string"
+        },
+        "returnType": {
+          "type": "string"
+        },
+        "start": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "field",
+        "path",
+        "start",
+        "durationMs"
+      ],
+      "type": "object"
+    },
+    "GuardDecision": {
+      "additionalProperties": false,
+      "description": "What a guard decided about a request.",
+      "properties": {
+        "decision": {
+          "description": "`error` when the guard threw (an `UnauthorizedException`, say) instead of answering.",
+          "enum": [
+            "granted",
+            "denied",
+            "error"
+          ],
+          "type": "string"
+        },
+        "durationMs": {
+          "type": "number"
+        },
+        "error": {
+          "description": "The exception the guard threw.",
+          "type": "string"
+        },
+        "name": {
+          "description": "The guard's class: `RolesGuard`.",
+          "type": "string"
+        },
+        "start": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "name",
+        "decision",
+        "start",
+        "durationMs"
+      ],
+      "type": "object"
+    },
+    "Headers": {
+      "additionalProperties": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        ]
+      },
+      "description": "Data shapes of the built-in collectors, stored under `profile.collectors[<key>]`.\n\nTimes (`start`) are milliseconds from the start of the profile, like span times.",
+      "type": "object"
+    },
+    "HttpCallRecord": {
+      "additionalProperties": false,
+      "properties": {
+        "durationMs": {
+          "type": "number"
+        },
+        "error": {
+          "type": "string"
+        },
+        "method": {
+          "type": "string"
+        },
+        "profileLink": {
+          "type": "string"
+        },
+        "profileToken": {
+          "description": "Token of the profile of the called service, read from its `X-Debug-Token` header.",
+          "type": "string"
+        },
+        "spanId": {
+          "type": "string"
+        },
+        "start": {
+          "type": "number"
+        },
+        "status": {
+          "type": "number"
+        },
+        "url": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "method",
+        "url",
+        "start",
+        "durationMs"
+      ],
+      "type": "object"
+    },
+    "HttpClientCollector": {
+      "additionalProperties": false,
+      "properties": {
+        "calls": {
+          "items": {
+            "$ref": "#/definitions/HttpCallRecord"
+          },
+          "type": "array"
+        },
+        "dropped": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "calls"
+      ],
+      "type": "object"
+    },
+    "LlmCall": {
+      "additionalProperties": false,
+      "description": "A call to a language model's API, seen at the `fetch` level whatever the SDK.",
+      "properties": {
+        "answer": {
+          "description": "The text of the answer, cut at the body limit; left out when bodies are not captured.",
+          "type": "string"
+        },
+        "api": {
+          "description": "The wire format: `openai` (chat completions, responses, embeddings), `anthropic`, `gemini`, `ollama`.",
+          "enum": [
+            "openai",
+            "anthropic",
+            "gemini",
+            "ollama"
+          ],
+          "type": "string"
+        },
+        "cacheReadTokens": {
+          "description": "Input tokens read from the provider's prompt cache.",
+          "type": "number"
+        },
+        "cacheWriteTokens": {
+          "description": "Input tokens written to the provider's prompt cache.",
+          "type": "number"
+        },
+        "durationMs": {
+          "type": "number"
+        },
+        "error": {
+          "type": "string"
+        },
+        "fingerprint": {
+          "description": "A hash of the request's body: the same request sent twice has the same.",
+          "type": "string"
+        },
+        "finishReason": {
+          "description": "Why the generation stopped: `stop`, `end_turn`, `length`, `tool_calls`…",
+          "type": "string"
+        },
+        "firstChunkMs": {
+          "description": "Until the first chunk of a streamed answer.",
+          "type": "number"
+        },
+        "inputTokens": {
+          "type": "number"
+        },
+        "messages": {
+          "description": "The messages of the request (or its inputs).",
+          "type": "number"
+        },
+        "model": {
+          "description": "The model asked for.",
+          "type": "string"
+        },
+        "operation": {
+          "description": "`chat`, `responses`, `messages`, `embeddings`, `completions`, `generate`…",
+          "type": "string"
+        },
+        "outputTokens": {
+          "type": "number"
+        },
+        "provider": {
+          "description": "Who answers: `openai`, `anthropic`, `mistral`, `groq`…, or the host of another server.",
+          "type": "string"
+        },
+        "reasoningTokens": {
+          "description": "Output tokens spent reasoning, when the provider counts them apart.",
+          "type": "number"
+        },
+        "request": {
+          "$ref": "#/definitions/SerializedValue",
+          "description": "The request's body, parsed and masked; left out when bodies are not captured."
+        },
+        "responseModel": {
+          "description": "The model that answered, when it says.",
+          "type": "string"
+        },
+        "start": {
+          "type": "number"
+        },
+        "status": {
+          "type": "number"
+        },
+        "stream": {
+          "type": "boolean"
+        },
+        "toolCalls": {
+          "description": "The tools the model called.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "truncated": {
+          "type": "boolean"
+        },
+        "url": {
+          "description": "The URL, its secrets masked (Gemini's `key`).",
+          "type": "string"
+        }
+      },
+      "required": [
+        "api",
+        "provider",
+        "operation",
+        "url",
+        "stream",
+        "start",
+        "durationMs",
+        "fingerprint"
+      ],
+      "type": "object"
+    },
+    "LlmCollector": {
+      "additionalProperties": false,
+      "properties": {
+        "calls": {
+          "items": {
+            "$ref": "#/definitions/LlmCall"
+          },
+          "type": "array"
+        },
+        "dropped": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "calls"
+      ],
+      "type": "object"
+    },
+    "LogEntry": {
+      "additionalProperties": false,
+      "properties": {
+        "code": {
+          "type": "string"
+        },
+        "context": {
+          "description": "Structured arguments beyond the message, serialized and redacted.",
+          "items": {
+            "$ref": "#/definitions/SerializedValue"
+          },
+          "type": "array"
+        },
+        "level": {
+          "$ref": "#/definitions/LogLevel"
+        },
+        "message": {
+          "type": "string"
+        },
+        "source": {
+          "description": "`console`, `process` (warnings and deprecations), or a logger's name.",
+          "type": "string"
+        },
+        "spanId": {
+          "type": "string"
+        },
+        "start": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "level",
+        "message",
+        "source",
+        "start"
+      ],
+      "type": "object"
+    },
+    "LogLevel": {
+      "enum": [
+        "debug",
+        "info",
+        "log",
+        "warn",
+        "error",
+        "deprecation"
+      ],
+      "type": "string"
+    },
+    "LogsCollector": {
+      "additionalProperties": false,
+      "properties": {
+        "dropped": {
+          "type": "number"
+        },
+        "entries": {
+          "items": {
+            "$ref": "#/definitions/LogEntry"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "entries"
+      ],
+      "type": "object"
+    },
+    "MailRecord": {
+      "additionalProperties": false,
+      "description": "An e-mail sent during the profile.",
+      "properties": {
+        "attachments": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "contentType": {
+                "type": "string"
+              },
+              "filename": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "filename"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "bcc": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "cc": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "durationMs": {
+          "type": "number"
+        },
+        "error": {
+          "type": "string"
+        },
+        "from": {
+          "type": "string"
+        },
+        "html": {
+          "description": "The HTML of the message, shown in a sandboxed frame without scripts.",
+          "type": "string"
+        },
+        "messageId": {
+          "type": "string"
+        },
+        "start": {
+          "type": "number"
+        },
+        "subject": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        },
+        "to": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "to",
+        "cc",
+        "bcc",
+        "attachments",
+        "start",
+        "durationMs"
+      ],
+      "type": "object"
+    },
+    "MailsCollector": {
+      "additionalProperties": false,
+      "properties": {
+        "dropped": {
+          "type": "number"
+        },
+        "mails": {
+          "items": {
+            "$ref": "#/definitions/MailRecord"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "mails"
+      ],
+      "type": "object"
+    },
+    "MessageRecord": {
+      "additionalProperties": false,
+      "description": "A message sent to a queue or a topic during the profile.",
+      "properties": {
+        "destination": {
+          "type": "string"
+        },
+        "durationMs": {
+          "type": "number"
+        },
+        "error": {
+          "type": "string"
+        },
+        "operation": {
+          "type": "string"
+        },
+        "spanId": {
+          "type": "string"
+        },
+        "start": {
+          "type": "number"
+        },
+        "system": {
+          "description": "amqp, kafka, bullmq… as OpenTelemetry names it.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "system",
+        "operation",
+        "start",
+        "durationMs"
+      ],
+      "type": "object"
+    },
+    "MessagesCollector": {
+      "additionalProperties": false,
+      "properties": {
+        "dropped": {
+          "type": "number"
+        },
+        "messages": {
+          "items": {
+            "$ref": "#/definitions/MessageRecord"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "messages"
+      ],
+      "type": "object"
+    },
+    "NotificationRecord": {
+      "additionalProperties": false,
+      "description": "A notification sent through a provider's API: an outgoing call the notifier panel recognizes.",
+      "properties": {
+        "channel": {
+          "enum": [
+            "sms",
+            "chat",
+            "push",
+            "email",
+            "voice"
+          ],
+          "type": "string"
+        },
+        "durationMs": {
+          "type": "number"
+        },
+        "error": {
+          "type": "string"
+        },
+        "method": {
+          "type": "string"
+        },
+        "provider": {
+          "description": "`twilio`, `slack`, `firebase`, `resend`…",
+          "type": "string"
+        },
+        "spanId": {
+          "description": "The span of the outgoing call, in the timeline and the HTTP client panel.",
+          "type": "string"
+        },
+        "start": {
+          "type": "number"
+        },
+        "status": {
+          "type": "number"
+        },
+        "url": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "provider",
+        "channel",
+        "method",
+        "url",
+        "start",
+        "durationMs"
+      ],
+      "type": "object"
+    },
+    "NotifierCollector": {
+      "additionalProperties": false,
+      "properties": {
+        "notifications": {
+          "items": {
+            "$ref": "#/definitions/NotificationRecord"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "notifications"
+      ],
+      "type": "object"
+    },
+    "PerformanceCollector": {
+      "additionalProperties": false,
+      "properties": {
+        "categories": {
+          "additionalProperties": {
+            "type": "number"
+          },
+          "description": "Time per span category, children excluded.",
+          "type": "object"
+        },
+        "eventLoop": {
+          "additionalProperties": false,
+          "properties": {
+            "blocks": {
+              "items": {
+                "$ref": "#/definitions/EventLoopBlock"
+              },
+              "type": "array"
+            },
+            "maxDelayMs": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "maxDelayMs",
+            "blocks"
+          ],
+          "type": "object"
+        },
+        "memory": {
+          "additionalProperties": false,
+          "properties": {
+            "heapUsedEnd": {
+              "type": "number"
+            },
+            "heapUsedStart": {
+              "type": "number"
+            },
+            "rss": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "heapUsedStart",
+            "heapUsedEnd",
+            "rss"
+          ],
+          "type": "object"
+        },
+        "profilerTimeMs": {
+          "description": "Time spent in the profiler's own code for this profile.",
+          "type": "number"
+        }
+      },
+      "required": [
+        "memory",
+        "eventLoop",
+        "profilerTimeMs",
+        "categories"
+      ],
+      "type": "object"
+    },
+    "ProfileCounts": {
+      "additionalProperties": false,
+      "description": "Counters shown by the toolbar, the list and the MCP server.",
+      "properties": {
+        "cacheCalls": {
+          "type": "number"
+        },
+        "dumps": {
+          "type": "number"
+        },
+        "exceptions": {
+          "type": "number"
+        },
+        "httpCallTimeMs": {
+          "type": "number"
+        },
+        "httpCalls": {
+          "type": "number"
+        },
+        "llmCalls": {
+          "description": "Calls to a language model; absent from the profiles of 1.0.",
+          "type": "number"
+        },
+        "llmTokens": {
+          "description": "Their input and output tokens.",
+          "type": "number"
+        },
+        "logErrors": {
+          "type": "number"
+        },
+        "logWarnings": {
+          "type": "number"
+        },
+        "mails": {
+          "type": "number"
+        },
+        "messages": {
+          "type": "number"
+        },
+        "missingTranslations": {
+          "type": "number"
+        },
+        "notifications": {
+          "description": "Notifications sent through a provider's API (SMS, chat, push, e-mail); absent before 1.1.",
+          "type": "number"
+        },
+        "queries": {
+          "type": "number"
+        },
+        "queryTimeMs": {
+          "type": "number"
+        },
+        "realtime": {
+          "description": "Messages of realtime connections, received and sent; absent before 1.1.",
+          "type": "number"
+        },
+        "translations": {
+          "description": "Translation keys used, and those missing in the locale asked for; absent before 1.1.",
+          "type": "number"
+        }
+      },
+      "required": [
+        "queries",
+        "queryTimeMs",
+        "httpCalls",
+        "httpCallTimeMs",
+        "logErrors",
+        "logWarnings",
+        "exceptions",
+        "dumps",
+        "cacheCalls",
+        "messages",
+        "mails"
+      ],
+      "type": "object"
+    },
+    "ProfileSummary": {
+      "additionalProperties": false,
+      "properties": {
+        "alerts": {
+          "items": {
+            "anyOf": [
+              {
+                "$ref": "#/definitions/AlertCode"
+              },
+              {
+                "$ref": "#/definitions/CustomAlertCode"
+              }
+            ]
+          },
+          "type": "array"
+        },
+        "counts": {
+          "$ref": "#/definitions/ProfileCounts"
+        },
+        "custom": {
+          "additionalProperties": {
+            "$ref": "#/definitions/CustomSummary"
+          },
+          "description": "What the custom collectors say of their entries, by name.",
+          "type": "object"
+        },
+        "exitCode": {
+          "description": "Exit code of a command.",
+          "type": "number"
+        },
+        "handler": {
+          "type": "string"
+        },
+        "incomplete": {
+          "description": "Data was left out of this profile; its `incomplete` alert says what.",
+          "type": "boolean"
+        },
+        "ip": {
+          "description": "Client address of a request.",
+          "type": "string"
+        },
+        "method": {
+          "type": "string"
+        },
+        "name": {
+          "description": "Name of a command, job or schedule.",
+          "type": "string"
+        },
+        "redirectedFrom": {
+          "description": "The profile of the redirect that sent the client to this request.",
+          "type": "string"
+        },
+        "route": {
+          "type": "string"
+        },
+        "status": {
+          "type": "number"
+        },
+        "url": {
+          "type": "string"
+        },
+        "user": {
+          "description": "The user the request was made as, in short.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "counts",
+        "alerts"
+      ],
+      "type": "object"
+    },
+    "ProfileType": {
+      "description": "What produced a profile.",
+      "enum": [
+        "request",
+        "command",
+        "job",
+        "schedule"
+      ],
+      "type": "string"
+    },
+    "QueryRecord": {
+      "additionalProperties": false,
+      "properties": {
+        "database": {
+          "type": "string"
+        },
+        "durationMs": {
+          "type": "number"
+        },
+        "error": {
+          "type": "string"
+        },
+        "id": {
+          "description": "Index of the query in the profile, from 1.",
+          "type": "number"
+        },
+        "normalized": {
+          "description": "Statement with its literals replaced by `?`: equal for the queries of an N+1.",
+          "type": "string"
+        },
+        "operation": {
+          "type": "string"
+        },
+        "origin": {
+          "$ref": "#/definitions/CodeLocation"
+        },
+        "params": {
+          "items": {},
+          "type": "array"
+        },
+        "rows": {
+          "type": "number"
+        },
+        "spanId": {
+          "type": "string"
+        },
+        "start": {
+          "type": "number"
+        },
+        "statement": {
+          "type": "string"
+        },
+        "system": {
+          "description": "Database system, as OpenTelemetry names it: `postgresql`, `mysql`, `mongodb`…",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "system",
+        "statement",
+        "normalized",
+        "start",
+        "durationMs"
+      ],
+      "type": "object"
+    },
+    "RealtimeCollector": {
+      "additionalProperties": false,
+      "properties": {
+        "dropped": {
+          "type": "number"
+        },
+        "events": {
+          "items": {
+            "$ref": "#/definitions/RealtimeRecord"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "events"
+      ],
+      "type": "object"
+    },
+    "RealtimeRecord": {
+      "additionalProperties": false,
+      "description": "A message of a realtime connection (Socket.IO): received from a client, or sent to clients.",
+      "properties": {
+        "direction": {
+          "enum": [
+            "in",
+            "out"
+          ],
+          "type": "string"
+        },
+        "durationMs": {
+          "type": "number"
+        },
+        "error": {
+          "type": "string"
+        },
+        "event": {
+          "type": "string"
+        },
+        "namespace": {
+          "type": "string"
+        },
+        "rooms": {
+          "description": "The rooms a message is sent to.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "start": {
+          "type": "number"
+        },
+        "system": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "direction",
+        "system",
+        "event",
+        "start",
+        "durationMs"
+      ],
+      "type": "object"
+    },
+    "RenderRecord": {
+      "additionalProperties": false,
+      "description": "A template rendered during the profile.",
+      "properties": {
+        "durationMs": {
+          "type": "number"
+        },
+        "error": {
+          "type": "string"
+        },
+        "keys": {
+          "description": "Names of the data given to the template; the values are not kept.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "start": {
+          "type": "number"
+        },
+        "template": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "template",
+        "start",
+        "keys"
+      ],
+      "type": "object"
+    },
+    "RequestCollector": {
+      "additionalProperties": false,
+      "properties": {
+        "body": {
+          "$ref": "#/definitions/CapturedBody"
+        },
+        "cookies": {
+          "description": "Cookie names; their values are always redacted.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "handler": {
+          "type": "string"
+        },
+        "headers": {
+          "$ref": "#/definitions/Headers"
+        },
+        "httpVersion": {
+          "type": "string"
+        },
+        "ip": {
+          "type": "string"
+        },
+        "method": {
+          "type": "string"
+        },
+        "params": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "type": "object"
+        },
+        "path": {
+          "type": "string"
+        },
+        "query": {
+          "additionalProperties": {},
+          "type": "object"
+        },
+        "response": {
+          "additionalProperties": false,
+          "properties": {
+            "aborted": {
+              "description": "The client went away before the response was complete.",
+              "type": "boolean"
+            },
+            "body": {
+              "$ref": "#/definitions/CapturedBody"
+            },
+            "headers": {
+              "$ref": "#/definitions/Headers"
+            },
+            "status": {
+              "type": "number"
+            },
+            "statusMessage": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "status",
+            "headers"
+          ],
+          "type": "object"
+        },
+        "route": {
+          "type": "string"
+        },
+        "url": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "method",
+        "url",
+        "path",
+        "query",
+        "headers",
+        "cookies"
+      ],
+      "type": "object"
+    },
+    "RouteEntry": {
+      "additionalProperties": false,
+      "description": "A route of the application's table.",
+      "properties": {
+        "handler": {
+          "type": "string"
+        },
+        "method": {
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "method",
+        "path",
+        "handler"
+      ],
+      "type": "object"
+    },
+    "RoutingCollector": {
+      "additionalProperties": false,
+      "description": "The route a request matched, and the application's whole table.",
+      "properties": {
+        "handler": {
+          "type": "string"
+        },
+        "params": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "type": "object"
+        },
+        "route": {
+          "type": "string"
+        },
+        "routes": {
+          "items": {
+            "$ref": "#/definitions/RouteEntry"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "routes"
+      ],
+      "type": "object"
+    },
+    "SecurityCollector": {
+      "additionalProperties": false,
+      "description": "The user a request was made as, how it was authenticated, and what its guards decided.",
+      "properties": {
+        "dropped": {
+          "type": "number"
+        },
+        "guards": {
+          "description": "The guards that ran, in order: a guard that denied or threw is the last.",
+          "items": {
+            "$ref": "#/definitions/GuardDecision"
+          },
+          "type": "array"
+        },
+        "label": {
+          "description": "A short name: the user's username, email, name or id. Absent for an anonymous request.",
+          "type": "string"
+        },
+        "roles": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "strategies": {
+          "description": "The authentication strategies tried, in order: passport's `jwt`, `local`.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "user": {
+          "$ref": "#/definitions/SerializedValue",
+          "description": "The user object, serialized and redacted. Absent for an anonymous request."
+        }
+      },
+      "required": [
+        "roles"
+      ],
+      "type": "object"
+    },
+    "SerializationRecord": {
+      "additionalProperties": false,
+      "description": "The serialization of a response: what turned the handler's value into the body.",
+      "properties": {
+        "bytes": {
+          "type": "number"
+        },
+        "durationMs": {
+          "type": "number"
+        },
+        "schema": {
+          "description": "The schema it followed, when there is one: Fastify's response schema for this status.",
+          "type": "string"
+        },
+        "serializer": {
+          "description": "`JSON.stringify`, `fast-json-stringify` (a Fastify response schema), `class-transformer`…",
+          "type": "string"
+        },
+        "shape": {
+          "description": "The value serialized: `array of 120`, `object of 8 keys`.",
+          "type": "string"
+        },
+        "start": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "serializer",
+        "start",
+        "durationMs"
+      ],
+      "type": "object"
+    },
+    "SerializedNode": {
+      "anyOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "t": {
+              "const": "undefined",
+              "type": "string"
+            }
+          },
+          "required": [
+            "t"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "t": {
+              "const": "number",
+              "type": "string"
+            },
+            "value": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "t",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "t": {
+              "const": "bigint",
+              "type": "string"
+            },
+            "value": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "t",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "t": {
+              "const": "symbol",
+              "type": "string"
+            },
+            "value": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "t",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "length": {
+              "type": "number"
+            },
+            "t": {
+              "const": "string",
+              "type": "string"
+            },
+            "value": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "t",
+            "value",
+            "length"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "name": {
+              "type": "string"
+            },
+            "t": {
+              "const": "function",
+              "type": "string"
+            }
+          },
+          "required": [
+            "t",
+            "name"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "t": {
+              "const": "date",
+              "type": "string"
+            },
+            "value": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "t",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "t": {
+              "const": "regexp",
+              "type": "string"
+            },
+            "value": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "t",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "length": {
+              "type": "number"
+            },
+            "preview": {
+              "type": "string"
+            },
+            "t": {
+              "const": "buffer",
+              "type": "string"
+            }
+          },
+          "required": [
+            "t",
+            "length",
+            "preview"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "message": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            },
+            "stack": {
+              "type": "string"
+            },
+            "t": {
+              "const": "error",
+              "type": "string"
+            }
+          },
+          "required": [
+            "t",
+            "name",
+            "message"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "t": {
+              "const": "circular",
+              "type": "string"
+            }
+          },
+          "required": [
+            "t"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "class": {
+              "type": "string"
+            },
+            "t": {
+              "const": "depth",
+              "type": "string"
+            }
+          },
+          "required": [
+            "t"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "t": {
+              "const": "redacted",
+              "type": "string"
+            }
+          },
+          "required": [
+            "t"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "items": {
+              "items": {
+                "$ref": "#/definitions/SerializedValue"
+              },
+              "type": "array"
+            },
+            "more": {
+              "type": "number"
+            },
+            "t": {
+              "const": "array",
+              "type": "string"
+            }
+          },
+          "required": [
+            "t",
+            "items"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "items": {
+              "items": {
+                "$ref": "#/definitions/SerializedValue"
+              },
+              "type": "array"
+            },
+            "more": {
+              "type": "number"
+            },
+            "t": {
+              "const": "set",
+              "type": "string"
+            }
+          },
+          "required": [
+            "t",
+            "items"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "entries": {
+              "items": {
+                "items": {
+                  "$ref": "#/definitions/SerializedValue"
+                },
+                "maxItems": 2,
+                "minItems": 2,
+                "type": "array"
+              },
+              "type": "array"
+            },
+            "more": {
+              "type": "number"
+            },
+            "t": {
+              "const": "map",
+              "type": "string"
+            }
+          },
+          "required": [
+            "t",
+            "entries"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "class": {
+              "type": "string"
+            },
+            "more": {
+              "type": "number"
+            },
+            "props": {
+              "additionalProperties": {
+                "$ref": "#/definitions/SerializedValue"
+              },
+              "type": "object"
+            },
+            "t": {
+              "const": "object",
+              "type": "string"
+            }
+          },
+          "required": [
+            "t",
+            "props"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "SerializedValue": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "number"
+        },
+        {
+          "type": "boolean"
+        },
+        {
+          "type": "null"
+        },
+        {
+          "$ref": "#/definitions/SerializedNode"
+        }
+      ],
+      "description": "Turns any JavaScript value into a JSON tree that the UI and the MCP server can show.\n\nStrings, finite numbers, booleans and `null` stay as they are. Every other value becomes a tagged node (`{ t: … }`), so an object of the application can never be mistaken for a node."
+    },
+    "SerializerCollector": {
+      "additionalProperties": false,
+      "properties": {
+        "serializations": {
+          "items": {
+            "$ref": "#/definitions/SerializationRecord"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "serializations"
+      ],
+      "type": "object"
+    },
+    "SpanCategory": {
+      "enum": [
+        "request",
+        "middleware",
+        "db",
+        "cache",
+        "http-client",
+        "queue",
+        "section",
+        "other"
+      ],
+      "type": "string"
+    },
+    "SpanKind": {
+      "enum": [
+        "internal",
+        "server",
+        "client",
+        "producer",
+        "consumer"
+      ],
+      "type": "string"
+    },
+    "SpanRecord": {
+      "additionalProperties": false,
+      "description": "A span of the timeline. Times are milliseconds from the start of the profile.",
+      "properties": {
+        "attributes": {
+          "additionalProperties": {
+            "$ref": "#/definitions/AttributeValue"
+          },
+          "type": "object"
+        },
+        "category": {
+          "$ref": "#/definitions/SpanCategory"
+        },
+        "duration": {
+          "type": "number"
+        },
+        "id": {
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/definitions/SpanKind"
+        },
+        "name": {
+          "type": "string"
+        },
+        "parentId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "start": {
+          "type": "number"
+        },
+        "status": {
+          "enum": [
+            "unset",
+            "ok",
+            "error"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "parentId",
+        "name",
+        "kind",
+        "category",
+        "start",
+        "duration",
+        "status"
+      ],
+      "type": "object"
+    },
+    "StackFrame": {
+      "additionalProperties": false,
+      "properties": {
+        "app": {
+          "description": "The frame belongs to the application, not to `node_modules` or Node itself.",
+          "type": "boolean"
+        },
+        "column": {
+          "type": "number"
+        },
+        "file": {
+          "type": "string"
+        },
+        "function": {
+          "type": "string"
+        },
+        "line": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "app",
+        "file",
+        "line"
+      ],
+      "type": "object"
+    },
+    "TranslationCollector": {
+      "additionalProperties": false,
+      "properties": {
+        "dropped": {
+          "type": "number"
+        },
+        "locale": {
+          "description": "The locale most asked for.",
+          "type": "string"
+        },
+        "messages": {
+          "description": "Missing first, then fallbacks, then found, each by key.",
+          "items": {
+            "$ref": "#/definitions/TranslationRecord"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "messages"
+      ],
+      "type": "object"
+    },
+    "TranslationRecord": {
+      "additionalProperties": false,
+      "description": "A translation key a request used, once per key, locale and outcome, with its count.",
+      "properties": {
+        "count": {
+          "type": "number"
+        },
+        "key": {
+          "type": "string"
+        },
+        "locale": {
+          "description": "The locale asked for.",
+          "type": "string"
+        },
+        "namespace": {
+          "type": "string"
+        },
+        "start": {
+          "description": "When the key was first used.",
+          "type": "number"
+        },
+        "status": {
+          "enum": [
+            "found",
+            "fallback",
+            "missing"
+          ],
+          "type": "string"
+        },
+        "usedLocale": {
+          "description": "The locale the text came from, when it fell back to another.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "key",
+        "status",
+        "count",
+        "start"
+      ],
+      "type": "object"
+    },
+    "ValidationCollector": {
+      "additionalProperties": false,
+      "properties": {
+        "failures": {
+          "items": {
+            "$ref": "#/definitions/ValidationFailure"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "failures"
+      ],
+      "type": "object"
+    },
+    "ValidationFailure": {
+      "additionalProperties": false,
+      "description": "An input the framework refused: the schema's errors, by path.",
+      "properties": {
+        "errors": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "keyword": {
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              },
+              "path": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "message"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "location": {
+          "description": "body, querystring, params, headers, when the framework says.",
+          "type": "string"
+        },
+        "source": {
+          "description": "fastify, nestjs…",
+          "type": "string"
+        },
+        "start": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "source",
+        "errors",
+        "start"
+      ],
+      "type": "object"
+    },
+    "ViewsCollector": {
+      "additionalProperties": false,
+      "properties": {
+        "dropped": {
+          "type": "number"
+        },
+        "renders": {
+          "items": {
+            "$ref": "#/definitions/RenderRecord"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "renders"
+      ],
+      "type": "object"
+    }
+  },
+  "description": "A profile as it is written, its built-in panels typed: the source of the published JSON schema (`@apiprofiler/core/profile.schema.json`). Another key of `collectors` is a custom panel.",
+  "properties": {
+    "alerts": {
+      "items": {
+        "$ref": "#/definitions/Alert"
+      },
+      "type": "array"
+    },
+    "app": {
+      "$ref": "#/definitions/AppInfo"
+    },
+    "collectors": {
+      "properties": {
+        "cache": {
+          "$ref": "#/definitions/CacheCollector"
+        },
+        "config": {
+          "$ref": "#/definitions/ConfigCollector"
+        },
+        "db": {
+          "$ref": "#/definitions/DbCollector"
+        },
+        "dump": {
+          "$ref": "#/definitions/DumpCollector"
+        },
+        "events": {
+          "$ref": "#/definitions/EventsCollector"
+        },
+        "exception": {
+          "$ref": "#/definitions/ExceptionCollector"
+        },
+        "graphql": {
+          "$ref": "#/definitions/GraphqlCollector"
+        },
+        "httpClient": {
+          "$ref": "#/definitions/HttpClientCollector"
+        },
+        "llm": {
+          "$ref": "#/definitions/LlmCollector"
+        },
+        "logs": {
+          "$ref": "#/definitions/LogsCollector"
+        },
+        "mails": {
+          "$ref": "#/definitions/MailsCollector"
+        },
+        "messages": {
+          "$ref": "#/definitions/MessagesCollector"
+        },
+        "notifier": {
+          "$ref": "#/definitions/NotifierCollector"
+        },
+        "performance": {
+          "$ref": "#/definitions/PerformanceCollector"
+        },
+        "realtime": {
+          "$ref": "#/definitions/RealtimeCollector"
+        },
+        "request": {
+          "$ref": "#/definitions/RequestCollector"
+        },
+        "routing": {
+          "$ref": "#/definitions/RoutingCollector"
+        },
+        "security": {
+          "$ref": "#/definitions/SecurityCollector"
+        },
+        "serializer": {
+          "$ref": "#/definitions/SerializerCollector"
+        },
+        "translation": {
+          "$ref": "#/definitions/TranslationCollector"
+        },
+        "validation": {
+          "$ref": "#/definitions/ValidationCollector"
+        },
+        "views": {
+          "$ref": "#/definitions/ViewsCollector"
+        }
+      },
+      "type": "object"
+    },
+    "durationMs": {
+      "type": "number"
+    },
+    "parentToken": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "schemaVersion": {
+      "type": "number"
+    },
+    "spans": {
+      "items": {
+        "$ref": "#/definitions/SpanRecord"
+      },
+      "type": "array"
+    },
+    "startedAt": {
+      "description": "Start time, ISO 8601.",
+      "type": "string"
+    },
+    "summary": {
+      "$ref": "#/definitions/ProfileSummary"
+    },
+    "token": {
+      "type": "string"
+    },
+    "traceId": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "type": {
+      "$ref": "#/definitions/ProfileType"
+    }
+  },
+  "required": [
+    "alerts",
+    "app",
+    "collectors",
+    "durationMs",
+    "parentToken",
+    "schemaVersion",
+    "spans",
+    "startedAt",
+    "summary",
+    "token",
+    "traceId",
+    "type"
+  ],
+  "type": "object"
+}

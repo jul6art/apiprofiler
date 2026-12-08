@@ -25,10 +25,12 @@
     ".": {
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
-    }
+    },
+    "./profile.schema.json": "./profile.schema.json"
   },
   "files": [
-    "dist"
+    "dist",
+    "profile.schema.json"
   ],
   "engines": {
     "node": ">=22.15.0"

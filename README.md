@@ -167,6 +167,10 @@ Next: the spec's v2 (translations, serializer, migrations, Socket.IO, LLM calls,
 
 Not covered yet: Bun and Deno. Oracle is instrumented, without an Oracle database in the test suite.
 
+**The profile is a documented format**: its JSON schema ships with `@apiprofiler/core`
+(`@apiprofiler/core/profile.schema.json`), versioned with `schemaVersion`, for the tools that read
+the `.apiprofiler/` folder.
+
 **A panel of your own** fits in one file: where its entries come from, its panel described by
 data (tables, key-values, code, JSON, a timeline), its figure in the toolbar, its alerts. The UI
 draws it and the MCP server serves it, as any other panel:
