@@ -15,7 +15,8 @@ export async function seededStorage(): Promise<{
     app: APP,
     now: () => now,
     timeOrigin: Date.now() - 60_000,
-    thresholds: { profilerWarmUpProfiles: 0 },
+    // The profiler's own time runs on the real clock, the profiles on a fake one: no overhead alert.
+    thresholds: { profilerOverhead: Number.POSITIVE_INFINITY },
     config: () => ({
       runtime: { node: '24.0.0', v8: '13', platform: 'darwin', arch: 'arm64' },
       env: ['DATABASE_URL', 'NODE_ENV'],
