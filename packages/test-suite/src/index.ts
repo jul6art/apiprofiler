@@ -120,6 +120,36 @@ export function adapterSuite(adapter: AdapterUnderTest): void {
       expect(forbidden).toBe(403);
     });
 
+    it('serves the MCP server under /_profiler/mcp', async () => {
+      const response = await fetch(`${app.url}/_profiler/mcp`, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          accept: 'application/json, text/event-stream',
+        },
+        body: JSON.stringify({
+          jsonrpc: '2.0',
+          id: 1,
+          method: 'initialize',
+          params: {
+            protocolVersion: '2025-11-25',
+            capabilities: {},
+            clientInfo: { name: 'suite', version: '1' },
+          },
+        }),
+      });
+      expect(response.status).toBe(200);
+      expect(response.headers.get('x-debug-token')).toBeNull();
+      const text = await response.text();
+      const json = text.startsWith('{')
+        ? text
+        : (text.split('\n').find((line) => line.startsWith('data: ')) ?? '').slice(6);
+      expect(JSON.parse(json)).toMatchObject({
+        id: 1,
+        result: { serverInfo: { name: 'apiprofiler' } },
+      });
+    });
+
     it('lets the application answer everything else', async () => {
       const response = await fetch(`${app.url}/nowhere`);
       expect(response.status).toBe(404);
