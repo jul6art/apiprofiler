@@ -35,6 +35,7 @@ describe('the MCP server over HTTP', () => {
   it('lists its read-only tools and resources', async () => {
     const { tools } = await client.listTools();
     expect(tools.map((tool) => tool.name).sort()).toEqual([
+      'compare_profiles',
       'diagnose',
       'get_config',
       'get_panel',
@@ -42,6 +43,7 @@ describe('the MCP server over HTTP', () => {
       'get_timeline',
       'list_profiles',
       'search',
+      'wait_for_profile',
     ]);
     expect(tools.every((tool) => tool.annotations?.readOnlyHint === true)).toBe(true);
     const { resourceTemplates } = await client.listResourceTemplates();

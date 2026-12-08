@@ -13,7 +13,7 @@ JavaScript backends: a coding agent reads the same profiles as the developer.
   the profiles when the application is stopped or has just crashed.
 
 Tools: `list_profiles`, `get_profile`, `get_panel`, `get_timeline`, `search`, `diagnose`,
-`get_config`. Resources: `apiprofiler://latest`, `apiprofiler://profile/{token}` and
+`get_config`, `wait_for_profile` and `compare_profiles`. Resources: `apiprofiler://latest`, `apiprofiler://profile/{token}` and
 `apiprofiler://profile/{token}/{panel}`. Everything is read only.
 
 Work in progress: nothing is released yet.

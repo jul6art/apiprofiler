@@ -260,6 +260,159 @@ export async function getConfig(storage: ProfileStorage): Promise<ToolAnswer> {
   };
 }
 
+export interface WaitInput {
+  readonly urlContains?: string | undefined;
+  readonly method?: string | undefined;
+  readonly type?: ProfileType | undefined;
+  readonly timeoutMs?: number | undefined;
+}
+
+/**
+ * The next profile that matches, for an agent that has just sent a request: profiles created
+ * from the call on, waited for until the timeout.
+ */
+export async function waitForProfile(
+  storage: ProfileStorage,
+  input: WaitInput,
+  now: () => number = Date.now,
+): Promise<ToolAnswer> {
+  // Tokens carry the time their request started: a profile of a request sent before this call
+  // is never taken for the one the agent is about to send.
+  const since = now();
+  const timeout = clamp(input.timeoutMs ?? 10_000, 0, 60_000);
+  const deadline = since + timeout;
+  const query = withoutUndefined({
+    since,
+    urlContains: input.urlContains,
+    method: input.method,
+    type: input.type,
+    limit: 50,
+  }) as ProfileQuery;
+  for (;;) {
+    const headers = await storage.list(query);
+    const oldest = headers[headers.length - 1];
+    if (oldest !== undefined) {
+      const found = await storage.read(oldest.token);
+      if (found !== undefined) {
+        const answer = await getProfile(storage, { token: found.token });
+        return { ...answer, message: `Got it. ${answer.message}` };
+      }
+    }
+    if (now() >= deadline) {
+      return {
+        message: `No matching profile within ${timeout} ms. Send the request, then call again.`,
+        data: {},
+        isError: true,
+      };
+    }
+    await new Promise((resolve) => setTimeout(resolve, 150));
+  }
+}
+
+export interface CompareInput {
+  readonly base: string;
+  readonly head: string;
+}
+
+/**
+ * What changed between two profiles, usually the same request before and after a change of
+ * code: duration, status, queries added and removed, new logs and exceptions, alerts.
+ */
+export async function compareProfiles(
+  storage: ProfileStorage,
+  input: CompareInput,
+): Promise<ToolAnswer> {
+  const base = await find(storage, input.base);
+  if (typeof base === 'string') return notFound(`Base: ${base}`);
+  const head = await find(storage, input.head);
+  if (typeof head === 'string') return notFound(`Head: ${head}`);
+
+  const queries = (profile: Profile): Map<string, number> => {
+    const counts = new Map<string, number>();
+    for (const query of (
+      profile.collectors['db'] as { queries?: { normalized: string }[] } | undefined
+    )?.queries ?? []) {
+      counts.set(query.normalized, (counts.get(query.normalized) ?? 0) + 1);
+    }
+    return counts;
+  };
+  const baseQueries = queries(base);
+  const headQueries = queries(head);
+  const added: { query: string; count: number }[] = [];
+  const removed: { query: string; count: number }[] = [];
+  for (const query of new Set([...baseQueries.keys(), ...headQueries.keys()])) {
+    const difference = (headQueries.get(query) ?? 0) - (baseQueries.get(query) ?? 0);
+    if (difference > 0) added.push({ query, count: difference });
+    if (difference < 0) removed.push({ query, count: -difference });
+  }
+
+  const messages = (profile: Profile): Set<string> =>
+    new Set(
+      (
+        (
+          profile.collectors['logs'] as
+            | { entries?: { level: string; message: string }[] }
+            | undefined
+        )?.entries ?? []
+      )
+        .filter(
+          (entry) => entry.level !== 'debug' && entry.level !== 'info' && entry.level !== 'log',
+        )
+        .map((entry) => `${entry.level}: ${entry.message}`),
+    );
+  const errors = (profile: Profile): Set<string> =>
+    new Set(
+      (
+        (
+          profile.collectors['exception'] as
+            | { errors?: { name: string; message: string }[] }
+            | undefined
+        )?.errors ?? []
+      ).map((error) => `${error.name}: ${error.message}`),
+    );
+  const baseLogs = messages(base);
+  const baseErrors = errors(base);
+  const baseAlerts = new Set(base.summary.alerts);
+  const headAlerts = new Set(head.summary.alerts);
+
+  const data = {
+    base: summaryOf(base),
+    head: summaryOf(head),
+    durationMs: {
+      base: base.durationMs,
+      head: head.durationMs,
+      change: round(head.durationMs - base.durationMs),
+    },
+    status: { base: base.summary.status, head: head.summary.status },
+    counts: Object.fromEntries(
+      Object.entries(head.summary.counts).map(([name, value]) => [
+        name,
+        { base: base.summary.counts[name as keyof typeof base.summary.counts], head: value },
+      ]),
+    ),
+    queriesAdded: added,
+    queriesRemoved: removed,
+    newLogs: [...messages(head)].filter((message) => !baseLogs.has(message)),
+    newExceptions: [...errors(head)].filter((error) => !baseErrors.has(error)),
+    alertsAdded: [...headAlerts].filter((code) => !baseAlerts.has(code)),
+    alertsRemoved: [...baseAlerts].filter((code) => !headAlerts.has(code)),
+  };
+  const change =
+    base.durationMs === 0 ? 0 : ((head.durationMs - base.durationMs) / base.durationMs) * 100;
+  const parts = [
+    `${head.token} against ${base.token}: ${ms(base.durationMs)} → ${ms(head.durationMs)} (${change >= 0 ? '+' : ''}${Math.round(change)} %)`,
+    `queries ${base.summary.counts.queries} → ${head.summary.counts.queries}`,
+    base.summary.status === head.summary.status
+      ? ''
+      : `status ${base.summary.status ?? '–'} → ${head.summary.status ?? '–'}`,
+    data.alertsRemoved.length === 0 ? '' : `alerts gone: ${data.alertsRemoved.join(', ')}`,
+    data.alertsAdded.length === 0 ? '' : `new alerts: ${data.alertsAdded.join(', ')}`,
+    data.newExceptions.length === 0 ? '' : `${data.newExceptions.length} new exceptions`,
+    data.newLogs.length === 0 ? '' : `${data.newLogs.length} new warning or error logs`,
+  ].filter((part) => part !== '');
+  return bounded({ message: `${parts.join('; ')}.`, data });
+}
+
 /** A profile by token or `latest`, waiting a little for a token that is being written. */
 async function find(storage: ProfileStorage, token: string): Promise<Profile | string> {
   if (token === 'latest') {

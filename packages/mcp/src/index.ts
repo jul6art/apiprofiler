@@ -8,6 +8,7 @@ export {
 } from './server.ts';
 export type { ToolAnswer } from './tools.ts';
 export {
+  compareProfiles,
   diagnose,
   getConfig,
   getPanel,
@@ -17,4 +18,5 @@ export {
   MAX_DATA_CHARACTERS,
   PANELS,
   search,
+  waitForProfile,
 } from './tools.ts';

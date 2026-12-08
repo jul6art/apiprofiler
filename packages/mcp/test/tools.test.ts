@@ -1,6 +1,7 @@
 import { createTokenGenerator, MemoryStorage } from '@apiprofiler/core';
 import { describe, expect, it } from 'vitest';
 import {
+  compareProfiles,
   diagnose,
   getConfig,
   getPanel,
@@ -9,6 +10,7 @@ import {
   listProfiles,
   MAX_DATA_CHARACTERS,
   search,
+  waitForProfile,
 } from '../src/tools.ts';
 import { seededStorage } from './fixtures.ts';
 
@@ -212,5 +214,79 @@ describe('size of the answers', () => {
     expect(JSON.stringify(answer.data).length).toBeLessThanOrEqual(MAX_DATA_CHARACTERS + 100);
     expect(answer.data['truncated']).toBe(true);
     expect(answer.message).toContain('The answer was cut');
+  });
+});
+
+describe('wait_for_profile', () => {
+  it('answers with the first profile created after the call that matches', async () => {
+    const { storage, tokens } = await seededStorage();
+    const old = await storage.read(tokens.orders);
+    if (old === undefined) throw new Error('missing');
+    const generate = createTokenGenerator();
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    const waiting = waitForProfile(storage, { urlContains: '/api/orders', timeoutMs: 3000 });
+    setTimeout(() => {
+      void storage.write({ ...old, token: generate() });
+    }, 200);
+    const answer = await waiting;
+    expect(answer.isError).toBeUndefined();
+    expect(answer.message).toMatch(/^Got it\. Profile [0-9a-z]{14}: request answered 200/);
+    expect((answer.data['profile'] as { token: string }).token).not.toBe(tokens.orders);
+  });
+
+  it('gives up after its timeout, ignoring older profiles', async () => {
+    const { storage } = await seededStorage();
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    const answer = await waitForProfile(storage, { timeoutMs: 200 });
+    expect(answer).toMatchObject({
+      isError: true,
+      message: 'No matching profile within 200 ms. Send the request, then call again.',
+    });
+  });
+});
+
+describe('compare_profiles', () => {
+  it('shows what a change of code did', async () => {
+    const { storage, tokens } = await seededStorage();
+    const before = await storage.read(tokens.orders);
+    if (before === undefined) throw new Error('missing');
+    const db = before.collectors['db'] as { queries: { normalized: string }[] };
+    const after = {
+      ...before,
+      token: createTokenGenerator()(),
+      durationMs: 5,
+      summary: { ...before.summary, alerts: [], counts: { ...before.summary.counts, queries: 2 } },
+      alerts: [],
+      collectors: {
+        ...before.collectors,
+        db: {
+          queries: [
+            db.queries[0],
+            { ...db.queries[0], normalized: 'SELECT * FROM items WHERE order_id = ANY($1)' },
+          ],
+        },
+        logs: { entries: [{ level: 'warn', message: 'cache cold', source: 'console', start: 1 }] },
+      },
+    };
+    await storage.write(after);
+    const answer = await compareProfiles(storage, { base: tokens.orders, head: after.token });
+    expect(answer.message).toBe(
+      `${after.token} against ${tokens.orders}: 20 ms → 5 ms (-75 %); queries 6 → 2; alerts gone: n+1; 1 new warning or error logs.`,
+    );
+    expect(answer.data['queriesRemoved']).toEqual([
+      { query: 'SELECT * FROM items WHERE order_id = $1', count: 5 },
+    ]);
+    expect(answer.data['queriesAdded']).toEqual([
+      { query: 'SELECT * FROM items WHERE order_id = ANY($1)', count: 1 },
+    ]);
+    expect(answer.data['newLogs']).toEqual(['warn: cache cold']);
+    expect(answer.data['alertsRemoved']).toEqual(['n+1']);
+  });
+
+  it('says which side is missing', async () => {
+    const { storage, tokens } = await seededStorage();
+    expect(
+      await compareProfiles(storage, { base: '00000000000000', head: tokens.orders }),
+    ).toMatchObject({ isError: true, message: expect.stringMatching(/^Base: /) });
   });
 });
