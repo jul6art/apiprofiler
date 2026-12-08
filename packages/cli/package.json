@@ -3,13 +3,13 @@
   "version": "0.0.1",
   "description": "Command line of apiprofiler, a per-request profiler for JavaScript backends. Work in progress.",
   "keywords": ["profiler", "web-profiler", "debug-toolbar", "opentelemetry", "mcp", "express", "fastify", "nestjs", "hono"],
-  "homepage": "https://github.com/apiprofiler/apiprofiler#readme",
+  "homepage": "https://github.com/jul6art/apiprofiler#readme",
   "bugs": {
-    "url": "https://github.com/apiprofiler/apiprofiler/issues"
+    "url": "https://github.com/jul6art/apiprofiler/issues"
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/apiprofiler/apiprofiler.git",
+    "url": "git+https://github.com/jul6art/apiprofiler.git",
     "directory": "packages/cli"
   },
   "license": "MIT",

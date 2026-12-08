@@ -1,6 +1,6 @@
 # @apiprofiler/create
 
-Sets up [apiprofiler](https://github.com/apiprofiler/apiprofiler) in a project:
+Sets up [apiprofiler](https://github.com/jul6art/apiprofiler) in a project:
 
 ```sh
 npm init @apiprofiler
