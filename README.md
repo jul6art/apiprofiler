@@ -80,13 +80,14 @@ rendered from a template and an e-mail.
     GET sent twice; `dump()`, routing (the matched route and the whole table), security (the user,
     their roles, the passport strategies tried and the decision of each NestJS guard),
     configuration;
-  - when the request has some: cache calls with their hits and misses (ioredis, node-redis,
-    memcached, cache-manager, which NestJS's cache module uses), messages sent (amqplib, kafkajs,
-    BullMQ jobs), e-mails (nodemailer, with a preview of the HTML in a sandbox that runs no script
-    and fetches nothing), inputs the framework refused (Fastify's schemas, NestJS pipes, Hono's
-    validators), templates rendered (Express's `res.render`, NestJS's `@Render()`, `reply.view()`
-    of `@fastify/view`, Hono's `c.render`), GraphQL operations and resolvers (GraphQL.js 14 to 17,
-    with an alert for a resolver run once per item of a list);
+  - when the request has some: cache calls with their hits and misses, and an alert for a command
+    run once per id where one MGET would do (ioredis, node-redis, memcached, cache-manager, which
+    NestJS's cache module uses), messages sent (amqplib, kafkajs, BullMQ jobs), e-mails (nodemailer,
+    with a preview of the HTML in a sandbox that runs no script and fetches nothing), inputs the
+    framework refused (Fastify's schemas, NestJS pipes, Hono's validators), templates rendered
+    (Express's `res.render`, NestJS's `@Render()`, `reply.view()` of `@fastify/view`, Hono's
+    `c.render`), GraphQL operations and resolvers (GraphQL.js 14 to 17, with an alert for a resolver
+    run once per item of a list);
   - migrations: the migrations of Prisma, Knex, Drizzle or TypeORM the database has not run yet
     (PostgreSQL, read through the application's `pg.Pool`), with an alert while there are some;
   - workflow: the transitions of the XState machines a request drives, the event and the states
@@ -94,7 +95,8 @@ rendered from a template and an e-mail.
   - translation: the i18next keys a request used, found, fallen back to another locale or missing,
     with an alert for the missing ones;
   - the serialization of the response: JSON.stringify, Fastify's response schemas
-    (fast-json-stringify), NestJS's `ClassSerializerInterceptor`; the value, its size, the time;
+    (fast-json-stringify), NestJS's `ClassSerializerInterceptor`; the value, its size, the time,
+    and an alert above 1 MB;
   - realtime: the Socket.IO events a request or a handler sends, with their rooms; each event
     received opens a profile of its own, with what its handler did;
   - notifications sent through a provider's API, among the outgoing calls: SMS (Twilio, Vonage,

@@ -1456,6 +1456,12 @@ export class ActiveProfile {
         ...(collectors['httpClient'] === undefined
           ? {}
           : { httpClient: collectors['httpClient'] as HttpClientCollector }),
+        ...(collectors['cache'] === undefined
+          ? {}
+          : { cache: collectors['cache'] as CacheCollector }),
+        ...(collectors['serializer'] === undefined
+          ? {}
+          : { serializer: collectors['serializer'] as SerializerCollector }),
         ...(collectors['translation'] === undefined
           ? {}
           : { translation: collectors['translation'] as TranslationCollector }),

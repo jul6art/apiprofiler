@@ -46,3 +46,50 @@ describe('the alerts of outgoing calls', () => {
     ]);
   });
 });
+
+describe('the alerts of the cache and of the response', () => {
+  it('finds a cache command run once per id, and a response too large', async () => {
+    const { recorder, storage, clock } = createTestRecorder({
+      thresholds: { largeResponseBytes: 1000 },
+    });
+    const profile = recorder.open({ type: 'request' });
+    for (let id = 1; id <= 5; id++)
+      profile.addCacheCall({
+        system: 'redis',
+        operation: 'get',
+        statement: `get user:${id}:profile`,
+        startTime: clock.now,
+        durationMs: 1,
+      });
+    profile.addCacheCall({
+      system: 'redis',
+      operation: 'get',
+      statement: 'get settings',
+      startTime: clock.now,
+      durationMs: 1,
+    });
+    profile.addSerialization({
+      serializer: 'JSON.stringify',
+      shape: 'array of 900',
+      bytes: 25_000,
+      startTime: clock.now,
+      durationMs: 2,
+    });
+    profile.end();
+    await recorder.flush();
+    const stored = await storage.read(profile.token);
+    if (stored === undefined) throw new Error('The profile was not written');
+    expect(
+      stored.alerts.map((alert) => [
+        alert.code,
+        alert.evidence['pattern'] ?? alert.evidence['bytes'],
+      ]),
+    ).toEqual([
+      ['cache-loop', 'GET user:{id}:profile'],
+      ['large-response', 25_000],
+    ]);
+    expect(stored.alerts[1]?.message).toBe(
+      'The response is 25 kB of serialized data (array of 900): a page of it, or fewer fields, would answer faster.',
+    );
+  });
+});

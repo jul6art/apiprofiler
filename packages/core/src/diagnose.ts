@@ -1,4 +1,6 @@
 import type {
+  CacheCallRecord,
+  CacheCollector,
   DbCollector,
   ExceptionCollector,
   GraphqlCollector,
@@ -11,6 +13,7 @@ import type {
   MigrationsCollector,
   PerformanceCollector,
   QueryRecord,
+  SerializerCollector,
   TranslationCollector,
 } from './collectors.ts';
 import type { Alert, AlertCode, CodeLocation, CustomAlertCode } from './profile.ts';
@@ -31,6 +34,8 @@ export interface Thresholds {
    * compilation of the profiler's code, which says nothing about its cost afterwards.
    */
   readonly profilerWarmUpProfiles: number;
+  /** Bytes of a serialized response above which it is too large. */
+  readonly largeResponseBytes: number;
 }
 
 export const DEFAULT_THRESHOLDS: Thresholds = {
@@ -40,6 +45,7 @@ export const DEFAULT_THRESHOLDS: Thresholds = {
   profilerOverhead: 0.1,
   profilerOverheadMinMs: 2,
   profilerWarmUpProfiles: 3,
+  largeResponseBytes: 1_000_000,
 };
 
 export interface DiagnoseInput {
@@ -48,6 +54,8 @@ export interface DiagnoseInput {
   readonly graphql?: GraphqlCollector | undefined;
   readonly llm?: LlmCollector | undefined;
   readonly httpClient?: HttpClientCollector | undefined;
+  readonly cache?: CacheCollector | undefined;
+  readonly serializer?: SerializerCollector | undefined;
   readonly translation?: TranslationCollector | undefined;
   readonly migrations?: MigrationsCollector | undefined;
   readonly logs?: LogsCollector | undefined;
@@ -81,8 +89,24 @@ export function diagnose(
   const calls = (input.httpClient?.calls ?? []).filter((call) => !llmUrls.has(call.url));
   alerts.push(...detectHttpLoops(calls, thresholds));
   alerts.push(...detectDuplicateCalls(calls));
+  alerts.push(...detectCacheLoops(input.cache?.calls ?? [], thresholds));
   alerts.push(...detectLlmDuplicates(input.llm?.calls ?? []));
   alerts.push(...detectLlmLoops(input.llm?.calls ?? [], thresholds));
+  const largest = [...(input.serializer?.serializations ?? [])].sort(
+    (a, b) => (b.bytes ?? 0) - (a.bytes ?? 0),
+  )[0];
+  if (largest?.bytes !== undefined && largest.bytes > thresholds.largeResponseBytes) {
+    alerts.push({
+      code: 'large-response',
+      severity: 'warning',
+      message: `The response is ${megabytes(largest.bytes)} of serialized data${largest.shape === undefined ? '' : ` (${largest.shape})`}: a page of it, or fewer fields, would answer faster.`,
+      evidence: {
+        bytes: largest.bytes,
+        serializer: largest.serializer,
+        ...(largest.shape === undefined ? {} : { shape: largest.shape }),
+      },
+    });
+  }
   for (const source of input.migrations?.sources ?? []) {
     if (source.pending.length === 0) continue;
     alerts.push({
@@ -313,6 +337,48 @@ function detectHttpLoops(calls: readonly HttpCallRecord[], thresholds: Threshold
     });
   }
   return alerts;
+}
+
+/** A cache command's pattern: its key with the ids as `{id}`, `GET user:{id}`. */
+export function cachePattern(call: Pick<CacheCallRecord, 'operation' | 'statement'>): string {
+  const [, key = ''] = (call.statement ?? '').split(/\s+/);
+  const normalized = key
+    .split(/([:/._-])/)
+    .map((part) => (ID_SEGMENT.test(part) ? '{id}' : part))
+    .join('');
+  return `${call.operation.toUpperCase()} ${normalized}`.trim();
+}
+
+/** The same cache command on keys that differ by an id, once per item: one MGET would do. */
+function detectCacheLoops(calls: readonly CacheCallRecord[], thresholds: Thresholds): Alert[] {
+  const groups = new Map<string, CacheCallRecord[]>();
+  for (const call of calls) {
+    if (call.statement === undefined) continue;
+    const pattern = cachePattern(call);
+    if (!pattern.includes('{id}')) continue;
+    const group = groups.get(pattern);
+    if (group === undefined) groups.set(pattern, [call]);
+    else group.push(call);
+  }
+  const alerts: Alert[] = [];
+  for (const [pattern, group] of groups) {
+    if (group.length < thresholds.nPlusOne) continue;
+    const totalMs = group.reduce((sum, call) => sum + call.durationMs, 0);
+    alerts.push({
+      code: 'cache-loop',
+      severity: 'warning',
+      message: `${group.length} cache commands ${pattern} (${round(totalMs)} ms in all): one batched command (MGET, getMany) would read them at once.`,
+      evidence: { pattern, count: group.length, totalMs: round(totalMs) },
+      ...originOf(group[0]?.origin),
+    });
+  }
+  return alerts;
+}
+
+function megabytes(bytes: number): string {
+  return bytes >= 1_000_000
+    ? `${Math.round((bytes / 1_000_000) * 10) / 10} MB`
+    : `${Math.round((bytes / 1000) * 10) / 10} kB`;
 }
 
 /** The same GET sent more than once: its first answer could be reused. */

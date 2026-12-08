@@ -231,7 +231,13 @@ function blocks(header: ProfileHeader): Child {
           ' outgoing',
         ),
     counts.cacheCalls > 0
-      ? link('cache', '', icon('cache', 14), h('b', {}, String(counts.cacheCalls)), ' cache')
+      ? link(
+          'cache',
+          alerts.has('cache-loop') ? 'tone-warn' : '',
+          icon('cache', 14),
+          h('b', {}, String(counts.cacheCalls)),
+          ' cache',
+        )
       : null,
     counts.messages > 0
       ? link('messages', '', icon('messages', 14), h('b', {}, String(counts.messages)), ' sent')

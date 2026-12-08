@@ -25,8 +25,10 @@ export type AlertCode =
   | 'resolver-loop'
   | 'http-loop'
   | 'duplicate-http-call'
+  | 'cache-loop'
   | 'llm-duplicate'
   | 'llm-loop'
+  | 'large-response'
   | 'missing-translation'
   | 'pending-migrations'
   | 'event-loop-blocked'
@@ -44,8 +46,10 @@ export const ALERT_CODES: readonly AlertCode[] = [
   'resolver-loop',
   'http-loop',
   'duplicate-http-call',
+  'cache-loop',
   'llm-duplicate',
   'llm-loop',
+  'large-response',
   'missing-translation',
   'pending-migrations',
   'event-loop-blocked',
