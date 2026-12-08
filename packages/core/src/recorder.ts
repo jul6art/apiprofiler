@@ -231,6 +231,13 @@ export interface GraphqlResolverInput {
   readonly error?: string;
 }
 
+/** A kind of work, in a `Server-Timing` header. */
+export interface ServerTimingPart {
+  readonly name: string;
+  readonly durationMs: number;
+  readonly description: string;
+}
+
 /** An alert a custom collector raises; its code is prefixed with the collector's name. */
 export interface CustomAlertInput {
   readonly code: string;
@@ -1046,6 +1053,50 @@ export class ActiveProfile {
   /** What is recorded from now on happens after the response is sent: it is not overhead. */
   stopTiming(): void {
     this.#timing = false;
+  }
+
+  /**
+   * The time spent so far, in all and by kind, for a `Server-Timing` header: what has ended by
+   * the time the response's headers go.
+   */
+  timings(): { readonly totalMs: number; readonly parts: readonly ServerTimingPart[] } {
+    const part = (
+      name: string,
+      what: string,
+      durations: readonly number[],
+    ): ServerTimingPart | undefined =>
+      durations.length === 0
+        ? undefined
+        : {
+            name,
+            durationMs: sum([...durations]),
+            description: `${durations.length} ${what}${durations.length === 1 ? '' : 's'}`,
+          };
+    return {
+      totalMs: this.#recorder.now() - this.startTime,
+      parts: [
+        part(
+          'db',
+          'query',
+          this.#queries.map((query) => query.durationMs),
+        ),
+        part(
+          'http',
+          'call',
+          this.#calls.map((call) => call.durationMs),
+        ),
+        part(
+          'cache',
+          'command',
+          this.#cacheCalls.map((call) => call.durationMs),
+        ),
+        part(
+          'llm',
+          'call',
+          this.#llmCalls.map((call) => call.durationMs),
+        ),
+      ].filter((entry): entry is ServerTimingPart => entry !== undefined),
+    };
   }
 
   /** A span of this profile started: the profile waits for it before it is written. */

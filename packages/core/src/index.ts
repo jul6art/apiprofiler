@@ -110,6 +110,7 @@ export type {
   RenderInput,
   RequestInput,
   ResponseInput,
+  ServerTimingPart,
   SpanInput,
   ValidationInput,
 } from './recorder.ts';

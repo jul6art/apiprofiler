@@ -82,6 +82,7 @@ function openRequestProfile(
     runtime.profileLink(profile.token, request.headers.host, secure),
   );
   exposeTokenHeaders(response);
+  if (runtime.options.serverTiming) addServerTiming(response, profile);
 
   profile.setRequest({
     method: request.method ?? 'GET',
@@ -214,6 +215,44 @@ function htmlOf(response: ServerResponse, chunk: unknown, encoding: unknown): st
   if (chunk instanceof Uint8Array)
     return Buffer.from(chunk.buffer, chunk.byteOffset, chunk.byteLength).toString('utf8');
   return undefined;
+}
+
+/** The `Server-Timing` header of a profile, at the time the response's headers go. */
+export function serverTimingOf(profile: ActiveProfile): string {
+  const { totalMs, parts } = profile.timings();
+  const entry = (name: string, durationMs: number, description?: string): string =>
+    `${name};dur=${durationMs.toFixed(2)}${description === undefined ? '' : `;desc="${description}"`}`;
+  return [
+    ...parts.map((part) => entry(part.name, part.durationMs, part.description)),
+    entry('total', totalMs, 'until the headers'),
+  ].join(', ');
+}
+
+/** Adds the profile's `Server-Timing` to the response's, which the application may have set. */
+function addServerTiming(response: ServerResponse, profile: ActiveProfile): void {
+  const writeHead = response.writeHead;
+  response.writeHead = function (this: ServerResponse, ...args: unknown[]) {
+    try {
+      if (!this.headersSent) {
+        const headers = args.find(
+          (arg) => typeof arg === 'object' && arg !== null && !Array.isArray(arg),
+        ) as Record<string, unknown> | undefined;
+        const key =
+          headers === undefined
+            ? undefined
+            : Object.keys(headers).find((name) => name.toLowerCase() === 'server-timing');
+        const current = key === undefined ? this.getHeader('server-timing') : headers?.[key];
+        const ours = serverTimingOf(profile);
+        const value =
+          current === undefined || current === '' ? ours : `${String(current)}, ${ours}`;
+        if (key !== undefined && headers !== undefined) headers[key] = value;
+        else this.setHeader('Server-Timing', value);
+      }
+    } catch {
+      // Never stand between the application and its response.
+    }
+    return (writeHead as (...rest: unknown[]) => ServerResponse).apply(this, args);
+  } as ServerResponse['writeHead'];
 }
 
 /** Lets a page of another origin read the token headers of a CORS response. */

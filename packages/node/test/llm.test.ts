@@ -136,15 +136,23 @@ async function stop(): Promise<void> {
 }
 afterAll(stop);
 
-async function profileOf(path: string): Promise<{ profile: Profile; text: string }> {
+async function profileOf(
+  path: string,
+): Promise<{ profile: Profile; text: string; timing: string | null }> {
   const response = await fetch(`${app.url}${path}`);
   const text = await response.text();
-  return { profile: await waitForProfile(storage, response.headers.get('x-debug-token')), text };
+  return {
+    profile: await waitForProfile(storage, response.headers.get('x-debug-token')),
+    text,
+    timing: response.headers.get('server-timing'),
+  };
 }
 
 describe('calls to language models', () => {
   it('records what the OpenAI SDK sends and gets, and the same request sent twice', async () => {
-    const { profile } = await profileOf('/chat');
+    const { profile, timing } = await profileOf('/chat');
+    // The calls ended before the response: the Server-Timing header counts them.
+    expect(timing).toMatch(/llm;dur=\d+\.\d{2};desc="2 calls"/);
     const { calls } = profile.collectors['llm'] as LlmCollector;
     expect(calls).toHaveLength(2);
     expect(calls[0]).toMatchObject({

@@ -1,5 +1,6 @@
 import type { IncomingMessage } from 'node:http';
 import type { ActiveProfile } from '@apiprofiler/core';
+import { serverTimingOf } from './http-server.ts';
 import { isIgnored, pathOf } from './options.ts';
 import type { Runtime } from './runtime.ts';
 
@@ -51,6 +52,8 @@ export function openFetchProfile(runtime: Runtime, request: Request): FetchProfi
               'X-Debug-Token-Link',
               runtime.profileLink(profile.token, url.host, url.protocol === 'https:'),
             );
+            if (runtime.options.serverTiming)
+              response.headers.append('Server-Timing', serverTimingOf(profile));
           } catch {
             // A response with immutable headers (one from fetch) goes out without them.
           }

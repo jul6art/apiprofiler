@@ -64,7 +64,11 @@ rendered from a template and an e-mail.
   HTTP/1.1 200 OK
   X-Debug-Token: mxejm76u4x7b9c
   X-Debug-Token-Link: http://localhost:3000/_profiler/mxejm76u4x7b9c
+  Server-Timing: db;dur=4.12;desc="3 queries", llm;dur=812.40;desc="1 call", total;dur=820.03
   ```
+
+  The `Server-Timing` header puts the time spent in the database, outgoing calls, the cache and
+  language models in the network panel of the browser (`serverTiming: false` to leave it out).
 
 - **Panels:** those of the Symfony WebProfiler, for JavaScript backends:
   - request and response, timeline (with the middlewares, hooks, guards and interceptors of

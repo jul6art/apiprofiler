@@ -52,6 +52,11 @@ export interface ProfilerOptions {
   readonly ide?: string;
   /** Inject the toolbar in the HTML pages the application renders (with an adapter). */
   readonly toolbar?: boolean;
+  /**
+   * A `Server-Timing` header on each profiled response: the time spent in the database, outgoing
+   * calls, the cache and language models, which the browser's network panel shows. On by default.
+   */
+  readonly serverTiming?: boolean;
   /** The user a request was made as; `request.user` by default (Passport and most others). */
   readonly getUser?: (request: IncomingMessage) => unknown;
   /** Name of the service, shown in profiles. Defaults to the `name` of the project's `package.json`. */
@@ -91,6 +96,7 @@ export interface ResolvedOptions {
   readonly port: number;
   readonly ide: string;
   readonly toolbar: boolean;
+  readonly serverTiming: boolean;
   readonly getUser: (request: IncomingMessage) => unknown;
   readonly service: string | undefined;
   readonly accessToken: string | undefined;
@@ -174,6 +180,7 @@ export function resolveOptions(
     port: Number.isInteger(port) && port >= 0 && port < 65536 ? port : DEFAULT_PORT,
     ide: options.ide ?? 'vscode',
     toolbar: options.toolbar ?? true,
+    serverTiming: options.serverTiming ?? true,
     getUser: options.getUser ?? ((request) => (request as { user?: unknown }).user),
     service: options.service,
     accessToken: options.accessToken ?? (env['APIPROFILER_TOKEN'] || undefined),
