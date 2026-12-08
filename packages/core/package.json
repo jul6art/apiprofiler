@@ -1,0 +1,39 @@
+{
+  "name": "@apiprofiler/core",
+  "version": "0.0.0",
+  "description": "Profile model, recorder and file storage of apiprofiler, a per-request profiler for JavaScript backends. Work in progress.",
+  "keywords": [
+    "profiler",
+    "web-profiler",
+    "debug-toolbar",
+    "opentelemetry",
+    "mcp"
+  ],
+  "homepage": "https://github.com/jul6art/apiprofiler#readme",
+  "bugs": {
+    "url": "https://github.com/jul6art/apiprofiler/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/jul6art/apiprofiler.git",
+    "directory": "packages/core"
+  },
+  "license": "MIT",
+  "author": "Jul6art",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "engines": {
+    "node": ">=22.15.0"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}
