@@ -61,6 +61,7 @@
     "@opentelemetry/instrumentation-pg": "^0.79.1",
     "@opentelemetry/instrumentation-pino": "^0.72.1",
     "@opentelemetry/instrumentation-redis": "^0.74.1",
+    "@opentelemetry/instrumentation-socket.io": "^0.73.1",
     "@opentelemetry/instrumentation-undici": "^0.36.1",
     "@opentelemetry/instrumentation-winston": "^0.71.1",
     "@opentelemetry/sdk-logs": "^3.1.2",

@@ -45,6 +45,7 @@ export const PANELS: readonly string[] = [
   'security',
   'cache',
   'messages',
+  'realtime',
   'mails',
   'notifier',
   'validation',
@@ -472,6 +473,7 @@ function otherCounts(counts: ProfileCounts): string {
     counts.cacheCalls > 0 ? plural(counts.cacheCalls, 'cache call') : '',
     counts.messages > 0 ? `${plural(counts.messages, 'message')} sent` : '',
     counts.mails > 0 ? plural(counts.mails, 'e-mail') : '',
+    (counts.realtime ?? 0) > 0 ? plural(counts.realtime ?? 0, 'realtime message') : '',
     (counts.notifications ?? 0) > 0 ? plural(counts.notifications ?? 0, 'notification') : '',
     (counts.llmCalls ?? 0) > 0
       ? `${plural(counts.llmCalls ?? 0, 'LLM call')} (${plural(counts.llmTokens ?? 0, 'token')})`

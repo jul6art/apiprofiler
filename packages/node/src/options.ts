@@ -15,6 +15,7 @@ export type CollectorName =
   | 'security'
   | 'cache'
   | 'messages'
+  | 'realtime'
   | 'mails'
   | 'notifier'
   | 'validation'

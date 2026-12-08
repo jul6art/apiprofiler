@@ -239,6 +239,9 @@ function blocks(header: ProfileHeader): Child {
     counts.mails > 0
       ? link('mails', '', icon('mail', 14), h('b', {}, String(counts.mails)), ' e-mails')
       : null,
+    (counts.realtime ?? 0) > 0
+      ? link('realtime', '', icon('realtime', 14), h('b', {}, String(counts.realtime)), ' realtime')
+      : null,
     (counts.notifications ?? 0) > 0
       ? link(
           'notifier',

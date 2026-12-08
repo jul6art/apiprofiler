@@ -34,6 +34,8 @@ import type {
   PanelSection,
   PerformanceCollector,
   QueryRecord,
+  RealtimeCollector,
+  RealtimeRecord,
   RenderRecord,
   RequestCollector,
   RouteEntry,
@@ -88,6 +90,7 @@ export interface Limits {
   readonly events: number;
   readonly guards: number;
   readonly llmCalls: number;
+  readonly realtimeEvents: number;
   /** Bytes kept of a request or response body. */
   readonly bodyBytes: number;
   /** Characters kept of a span attribute. */
@@ -112,6 +115,7 @@ export const DEFAULT_LIMITS: Limits = {
   events: 500,
   guards: 100,
   llmCalls: 200,
+  realtimeEvents: 500,
   bodyBytes: 64 * 1024,
   attributeLength: 2000,
 };
@@ -232,6 +236,10 @@ export interface GraphqlResolverInput {
   readonly startTime: number;
   readonly durationMs: number;
   readonly error?: string;
+}
+
+export interface RealtimeInput extends Omit<RealtimeRecord, 'start'> {
+  readonly startTime: number;
 }
 
 /** A kind of work, in a `Server-Timing` header. */
@@ -610,6 +618,7 @@ export class ActiveProfile {
   readonly #graphqlOperations: GraphqlOperation[] = [];
   readonly #events: EventRecord[] = [];
   readonly #llmCalls: LlmCall[] = [];
+  readonly #realtime: RealtimeRecord[] = [];
   readonly #graphqlResolvers: GraphqlResolver[] = [];
   readonly #validation: ValidationFailure[] = [];
   readonly #blocks: EventLoopBlock[] = [];
@@ -741,6 +750,16 @@ export class ActiveProfile {
         ...(answer === undefined ? {} : { answer: answer.slice(0, limit) }),
         ...(answer !== undefined && answer.length > limit ? { truncated: true } : {}),
       });
+    });
+  }
+
+  /** A message of a realtime connection, received or sent. */
+  addRealtimeEvent(input: RealtimeInput): void {
+    this.#record(() => {
+      const limit = this.#recorder.limits.realtimeEvents;
+      if (!this.#hasRoom('realtime', this.#realtime.length, limit)) return;
+      const { startTime, ...rest } = input;
+      this.#realtime.push({ ...rest, start: this.offset(startTime) });
     });
   }
 
@@ -1236,6 +1255,13 @@ export class ActiveProfile {
       const notifier: NotifierCollector = { notifications };
       collectors['notifier'] = notifier;
     }
+    if (this.#realtime.length > 0) {
+      const realtime: RealtimeCollector = withDropped(
+        { events: this.#realtime },
+        this.#dropped['realtime'],
+      );
+      collectors['realtime'] = realtime;
+    }
     if (this.#llmCalls.length > 0) {
       const llm: LlmCollector = withDropped({ calls: this.#llmCalls }, this.#dropped['llm']);
       collectors['llm'] = llm;
@@ -1345,6 +1371,9 @@ export class ActiveProfile {
       messages: this.#messages.length + (this.#dropped['messages'] ?? 0),
       mails: this.#mails.length + (this.#dropped['mails'] ?? 0),
       ...(notifications.length === 0 ? {} : { notifications: notifications.length }),
+      ...(this.#realtime.length === 0
+        ? {}
+        : { realtime: this.#realtime.length + (this.#dropped['realtime'] ?? 0) }),
       ...(this.#llmCalls.length === 0
         ? {}
         : {

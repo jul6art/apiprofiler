@@ -23,6 +23,7 @@ import { OracleInstrumentation } from '@opentelemetry/instrumentation-oracledb';
 import { PgInstrumentation } from '@opentelemetry/instrumentation-pg';
 import { PinoInstrumentation } from '@opentelemetry/instrumentation-pino';
 import { RedisInstrumentation } from '@opentelemetry/instrumentation-redis';
+import { SocketIoInstrumentation } from '@opentelemetry/instrumentation-socket.io';
 import { UndiciInstrumentation } from '@opentelemetry/instrumentation-undici';
 import { WinstonInstrumentation } from '@opentelemetry/instrumentation-winston';
 import { LoggerProvider } from '@opentelemetry/sdk-logs';
@@ -138,6 +139,8 @@ function instrumentations(runtime: Runtime): Instrumentation[] {
     new AmqplibInstrumentation(),
     new KafkaJsInstrumentation(),
     new BullmqInstrumentation(),
+    // Socket.IO: each event received opens a profile; the realtime panel lists them, and the sent ones.
+    ...unless('realtime', () => [new SocketIoInstrumentation()]),
     ...unless('mails', () => [new NodemailerInstrumentation(runtime)]),
     // The authentication strategies of the security panel.
     ...unless('security', () => [new PassportInstrumentation()]),

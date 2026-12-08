@@ -103,6 +103,24 @@ export interface HttpCallRecord {
   readonly profileLink?: string;
 }
 
+/** A message of a realtime connection (Socket.IO): received from a client, or sent to clients. */
+export interface RealtimeRecord {
+  readonly direction: 'in' | 'out';
+  readonly system: string;
+  readonly event: string;
+  readonly namespace?: string;
+  /** The rooms a message is sent to. */
+  readonly rooms?: readonly string[];
+  readonly start: number;
+  readonly durationMs: number;
+  readonly error?: string;
+}
+
+export interface RealtimeCollector {
+  readonly events: readonly RealtimeRecord[];
+  readonly dropped?: number;
+}
+
 /** A notification sent through a provider's API: an outgoing call the notifier panel recognizes. */
 export interface NotificationRecord {
   /** `twilio`, `slack`, `firebase`, `resend`… */
@@ -520,6 +538,7 @@ export interface BuiltInCollectors {
   readonly events?: EventsCollector;
   readonly llm?: LlmCollector;
   readonly notifier?: NotifierCollector;
+  readonly realtime?: RealtimeCollector;
 }
 
 /** Names of the built-in panels, in display order. */
@@ -536,6 +555,7 @@ export const BUILT_IN_PANELS: readonly (keyof BuiltInCollectors)[] = [
   'security',
   'cache',
   'messages',
+  'realtime',
   'mails',
   'notifier',
   'validation',

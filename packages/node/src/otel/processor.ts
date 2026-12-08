@@ -216,7 +216,7 @@ export class ProfileSpanProcessor implements SpanProcessor {
     ) {
       const profile = runtime.recorder.open({
         type: span.kind === SpanKind.CONSUMER ? 'job' : 'request',
-        name: span.name,
+        name: profileName(span),
         traceId,
         parentToken:
           parentEntry?.profile?.token ??
@@ -318,6 +318,19 @@ export class ProfileSpanProcessor implements SpanProcessor {
         ...(failed && error !== undefined ? { error } : {}),
         ...(typeof hit === 'boolean' ? { hit } : {}),
         ...(entry.origin === undefined ? {} : { origin: entry.origin }),
+      });
+    } else if (text(attributes, SOCKET_IO_EVENT) !== undefined) {
+      const rooms = attributes['messaging.socket.io.rooms'];
+      const namespace = text(attributes, 'messaging.socket.io.namespace', 'messaging.destination');
+      profile.addRealtimeEvent({
+        direction: span.kind === SpanKind.CONSUMER ? 'in' : 'out',
+        system: text(attributes, 'messaging.system') ?? 'socket.io',
+        event: text(attributes, SOCKET_IO_EVENT) ?? span.name,
+        ...(namespace === undefined ? {} : { namespace }),
+        ...(Array.isArray(rooms) && rooms.length > 0 ? { rooms: rooms.map(String) } : {}),
+        startTime,
+        durationMs,
+        ...(failed && error !== undefined ? { error } : {}),
       });
     } else if (category === 'queue' && span.kind !== SpanKind.CONSUMER) {
       // amqplib publishes to an exchange; the default one is empty, and the routing key names the queue.
@@ -436,6 +449,16 @@ export class ProfileSpanProcessor implements SpanProcessor {
         this.#spans.delete(spanId);
     }
   }
+}
+
+const SOCKET_IO_EVENT = 'messaging.socket.io.event_name';
+
+/** The name of a profile a span opens: a Socket.IO event is named after it. */
+function profileName(span: Span): string {
+  const event = text(span.attributes, SOCKET_IO_EVENT);
+  if (event === undefined) return span.name;
+  const namespace = text(span.attributes, 'messaging.destination');
+  return `socket.io ${event}${namespace === undefined || namespace === '/' ? '' : ` ${namespace}`}`;
 }
 
 /** A span of a message broker's client: a consumer's, or the broker's own work (BullMQ's). */

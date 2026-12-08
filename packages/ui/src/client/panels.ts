@@ -25,6 +25,7 @@ import type {
   PerformanceCollector,
   Profile,
   QueryRecord,
+  RealtimeCollector,
   RequestCollector,
   RoutingCollector,
   SecurityCollector,
@@ -79,6 +80,7 @@ const BUILT_IN = new Set([
   'security',
   'cache',
   'messages',
+  'realtime',
   'mails',
   'notifier',
   'validation',
@@ -110,6 +112,7 @@ export function panelsOf(profile: Profile): Panel[] {
   const events = collectors['events'] as EventsCollector | undefined;
   const llm = collectors['llm'] as LlmCollector | undefined;
   const notifier = collectors['notifier'] as NotifierCollector | undefined;
+  const realtime = collectors['realtime'] as RealtimeCollector | undefined;
   // The lifecycle of the request: the middlewares, hooks and guards of the framework, in order.
   const lifecycle = profile.spans
     .filter((span) => span.category === 'middleware')
@@ -279,6 +282,21 @@ export function panelsOf(profile: Profile): Panel[] {
                 : {}),
             empty: false,
             render: () => graphqlPanel(profile, graphql),
+          },
+        ]),
+    ...(realtime === undefined
+      ? []
+      : [
+          {
+            id: 'realtime',
+            title: 'Realtime',
+            icon: 'realtime',
+            badge: String(realtime.events.length + (realtime.dropped ?? 0)),
+            ...(realtime.events.some((event) => event.error !== undefined)
+              ? { badgeClass: 'count-error' }
+              : {}),
+            empty: false,
+            render: () => realtimePanel(realtime),
           },
         ]),
     ...(notifier === undefined
@@ -1494,6 +1512,58 @@ function llmPanel(profile: Profile, llm: LlmCollector): Child {
       'p',
       { class: 'hint' },
       'Calls seen through fetch, whatever the SDK; a stream counts its tokens only when the provider sends them (OpenAI: stream_options.include_usage). Prompts and answers are kept like bodies, masked.',
+    ),
+  ];
+}
+
+function realtimePanel(realtime: RealtimeCollector): Child {
+  const received = realtime.events.filter((event) => event.direction === 'in').length;
+  return [
+    h(
+      'div',
+      { class: 'kpis' },
+      kpi(String(received), 'Received'),
+      kpi(String(realtime.events.length - received), 'Sent'),
+    ),
+    dropped(realtime.dropped, 'message'),
+    dataTable(
+      ['Time', 'Direction', 'Event', 'Namespace', 'Rooms', 'Duration'],
+      realtime.events.map((event) =>
+        h(
+          'tr',
+          {},
+          h('td', {}, at(event.start)),
+          h(
+            'td',
+            {},
+            h(
+              'span',
+              { class: event.direction === 'in' ? 'tag tag-ok' : 'tag' },
+              event.direction === 'in' ? 'received' : 'sent',
+            ),
+          ),
+          h(
+            'td',
+            {},
+            chip(event.event, 'Copy the event name'),
+            event.error === undefined ? null : h('div', { class: 'error-text' }, event.error),
+          ),
+          h('td', {}, event.namespace ?? '–'),
+          h(
+            'td',
+            {},
+            (event.rooms ?? []).length === 0
+              ? '–'
+              : (event.rooms ?? []).map((room) => h('span', { class: 'tag' }, room)),
+          ),
+          h('td', { class: 'num' }, duration(event.durationMs)),
+        ),
+      ),
+    ),
+    h(
+      'p',
+      { class: 'hint' },
+      'Socket.IO: an event received opens a profile of its own, with what its handler did; the messages it sends are listed here.',
     ),
   ];
 }
