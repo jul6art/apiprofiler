@@ -24,6 +24,7 @@ import {
 } from './spans.ts';
 
 const HTTP_SCOPE = '@opentelemetry/instrumentation-http';
+const GRAPHQL_SCOPE = '@opentelemetry/instrumentation-graphql';
 const SWEEP_THRESHOLD = 10_000;
 
 interface Entry {
@@ -195,6 +196,8 @@ export class ProfileSpanProcessor implements SpanProcessor {
       attributes,
     });
 
+    if (scopeName(span) === GRAPHQL_SCOPE) this.#recordGraphql(profile, span, entry, error);
+
     if (category === 'db') {
       const statement = text(attributes, 'db.query.text', 'db.statement') ?? span.name;
       const values = attributes['db.postgresql.values'];
@@ -284,6 +287,42 @@ export class ProfileSpanProcessor implements SpanProcessor {
         ...describeError(error, (file) => this.#runtime.isProfilerFile(file)),
         source: 'span',
         time: entry.start + hrToMs(event.time) - hrToMs(span.startTime),
+      });
+    }
+  }
+
+  /** Operations and resolvers of GraphQL.js 14 to 16, from OpenTelemetry's instrumentation. */
+  #recordGraphql(
+    profile: ActiveProfile,
+    span: ReadableSpan,
+    entry: Entry,
+    error: string | undefined,
+  ): void {
+    const attributes = span.attributes;
+    const durationMs = hrToMs(span.duration);
+    const failed = span.status.code === SpanStatusCode.ERROR;
+    const type = text(attributes, 'graphql.operation.type');
+    const path = text(attributes, 'graphql.field.path');
+    if (type !== undefined) {
+      const name = text(attributes, 'graphql.operation.name');
+      const document = text(attributes, 'graphql.source');
+      profile.addGraphqlOperation({
+        type,
+        ...(name === undefined ? {} : { name }),
+        ...(document === undefined ? {} : { document }),
+        startTime: entry.start,
+        durationMs,
+        errors: failed && error !== undefined ? [error] : [],
+      });
+    } else if (path !== undefined) {
+      const returnType = text(attributes, 'graphql.field.type');
+      profile.addGraphqlResolver({
+        field: `${text(attributes, 'graphql.parent.name') ?? '?'}.${text(attributes, 'graphql.field.name') ?? path.split('.').at(-1)}`,
+        path,
+        ...(returnType === undefined ? {} : { returnType }),
+        startTime: entry.start,
+        durationMs,
+        ...(failed && error !== undefined ? { error } : {}),
       });
     }
   }

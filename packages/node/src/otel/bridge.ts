@@ -9,6 +9,7 @@ import { registerInstrumentations } from '@opentelemetry/instrumentation';
 import { AmqplibInstrumentation } from '@opentelemetry/instrumentation-amqplib';
 import { BunyanInstrumentation } from '@opentelemetry/instrumentation-bunyan';
 import { ExpressInstrumentation } from '@opentelemetry/instrumentation-express';
+import { GraphQLInstrumentation } from '@opentelemetry/instrumentation-graphql';
 import { HttpInstrumentation } from '@opentelemetry/instrumentation-http';
 import { IORedisInstrumentation } from '@opentelemetry/instrumentation-ioredis';
 import { KafkaJsInstrumentation } from '@opentelemetry/instrumentation-kafkajs';
@@ -97,6 +98,8 @@ function instrumentations(runtime: Runtime): Instrumentation[] {
     new MySQL2Instrumentation(),
     new MongoDBInstrumentation(),
     // Cache stores and message brokers: the cache and messages panels.
+    // GraphQL.js 14 to 16; version 17 publishes on tracing channels, read without the preload.
+    new GraphQLInstrumentation({ ignoreTrivialResolveSpans: true, mergeItems: false }),
     new IORedisInstrumentation({ requestHook: markResentCommand() }),
     new RedisInstrumentation(),
     new AmqplibInstrumentation(),

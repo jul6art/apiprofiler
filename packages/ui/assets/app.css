@@ -739,7 +739,8 @@ table {
   color: var(--warn);
   border: 1px solid var(--warn-line);
 }
-.alert-nplus1 {
+.alert-nplus1,
+.alert-resolver-loop {
   background: var(--warn-strong);
   border-color: var(--warn-strong);
   color: #fff;

@@ -15,6 +15,9 @@ export type {
   ExceptionDetails,
   ExceptionRecord,
   ExceptionSource,
+  GraphqlCollector,
+  GraphqlOperation,
+  GraphqlResolver,
   Headers,
   HttpCallRecord,
   HttpClientCollector,
@@ -77,6 +80,8 @@ export {
 export type {
   BodyInput,
   CacheCallInput,
+  GraphqlOperationInput,
+  GraphqlResolverInput,
   HttpCallInput,
   Limits,
   LogInput,

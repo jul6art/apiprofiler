@@ -7,6 +7,7 @@ import type {
   DumpCollector,
   ExceptionCollector,
   ExceptionDetails,
+  GraphqlCollector,
   Headers,
   HttpClientCollector,
   LogEntry,
@@ -71,6 +72,7 @@ const BUILT_IN = new Set([
   'mails',
   'validation',
   'views',
+  'graphql',
 ]);
 
 /** The panels of a profile, in the order of the Symfony profiler, then the custom ones. */
@@ -91,6 +93,7 @@ export function panelsOf(profile: Profile): Panel[] {
   const mails = collectors['mails'] as MailsCollector | undefined;
   const validation = collectors['validation'] as ValidationCollector | undefined;
   const views = collectors['views'] as ViewsCollector | undefined;
+  const graphql = collectors['graphql'] as GraphqlCollector | undefined;
   const counts = profile.summary.counts;
   const errors = exception?.errors ?? [];
   const entries = logs?.entries ?? [];
@@ -239,6 +242,23 @@ export function panelsOf(profile: Profile): Panel[] {
               : {}),
             empty: false,
             render: () => viewsPanel(views),
+          },
+        ]),
+    ...(graphql === undefined
+      ? []
+      : [
+          {
+            id: 'graphql',
+            title: 'GraphQL',
+            icon: 'graphql',
+            badge: String(graphql.operations.length),
+            ...(profile.alerts.some((alert) => alert.code === 'resolver-loop')
+              ? { badgeClass: 'count-warn' }
+              : graphql.operations.some((operation) => operation.errors.length > 0)
+                ? { badgeClass: 'count-error' }
+                : {}),
+            empty: false,
+            render: () => graphqlPanel(profile, graphql),
           },
         ]),
     {
@@ -995,6 +1015,97 @@ function validationPanel(validation: ValidationCollector): Child {
       ),
     ),
   );
+}
+
+function graphqlPanel(profile: Profile, graphql: GraphqlCollector): Child {
+  const loops = new Set(
+    profile.alerts
+      .filter((alert) => alert.code === 'resolver-loop')
+      .map((alert) => String(alert.evidence['field'])),
+  );
+  const fields = new Map<
+    string,
+    { calls: number; totalMs: number; maxMs: number; returnType?: string; errors: number }
+  >();
+  for (const resolver of graphql.resolvers) {
+    const entry = fields.get(resolver.field) ?? { calls: 0, totalMs: 0, maxMs: 0, errors: 0 };
+    entry.calls++;
+    entry.totalMs += resolver.durationMs;
+    entry.maxMs = Math.max(entry.maxMs, resolver.durationMs);
+    if (resolver.returnType !== undefined) entry.returnType = resolver.returnType;
+    if (resolver.error !== undefined) entry.errors++;
+    fields.set(resolver.field, entry);
+  }
+  const rows = [...fields].sort(([, a], [, b]) => b.totalMs - a.totalMs);
+  return [
+    h(
+      'div',
+      { class: 'kpis' },
+      kpi(String(graphql.operations.length), 'Operations'),
+      kpi(String(graphql.resolvers.length), 'Resolver runs'),
+      kpi(String(loops.size), 'Loops', loops.size > 0 ? 'warn' : ''),
+    ),
+    dropped(graphql.dropped, 'entry', 'entries'),
+    graphql.operations.map((operation) =>
+      h(
+        'article',
+        { class: 'card' },
+        h(
+          'div',
+          { class: 'card-head' },
+          h('span', { class: 'tag' }, operation.type),
+          h('b', {}, operation.name ?? '(anonymous)'),
+          at(operation.start),
+          h('span', { class: 'muted' }, duration(operation.durationMs)),
+        ),
+        h(
+          'div',
+          { class: 'card-body' },
+          operation.errors.map((message) => h('div', { class: 'error-text' }, message)),
+          operation.document === undefined
+            ? null
+            : codeBlock({
+                title: 'GraphQL',
+                variants: [{ label: 'GraphQL', code: operation.document, language: 'text' }],
+              }),
+        ),
+      ),
+    ),
+    rows.length === 0
+      ? null
+      : section(
+          'Resolvers',
+          dataTable(
+            ['Field', 'Returns', 'Runs', 'Total', 'Slowest'],
+            rows.map(([field, entry]) =>
+              h(
+                'tr',
+                {},
+                h(
+                  'td',
+                  {},
+                  h('code', {}, field),
+                  loops.has(field)
+                    ? h('span', { class: 'alert-badge alert-resolver-loop' }, 'loop')
+                    : null,
+                  entry.errors === 0
+                    ? null
+                    : h('div', { class: 'error-text' }, plural(entry.errors, 'error')),
+                ),
+                h('td', {}, entry.returnType ?? '–'),
+                h('td', { class: 'num' }, String(entry.calls)),
+                h('td', { class: 'num' }, duration(entry.totalMs)),
+                h('td', { class: 'num' }, duration(entry.maxMs)),
+              ),
+            ),
+          ),
+        ),
+    h(
+      'p',
+      { class: 'hint' },
+      'Default resolvers, which read a property, are left out; string values of the documents are masked.',
+    ),
+  ];
 }
 
 function viewsPanel(views: ViewsCollector): Child {

@@ -1,6 +1,8 @@
 import type {
   DbCollector,
   ExceptionCollector,
+  GraphqlCollector,
+  GraphqlResolver,
   LogsCollector,
   PerformanceCollector,
   QueryRecord,
@@ -37,6 +39,7 @@ export const DEFAULT_THRESHOLDS: Thresholds = {
 export interface DiagnoseInput {
   readonly durationMs: number;
   readonly db?: DbCollector | undefined;
+  readonly graphql?: GraphqlCollector | undefined;
   readonly logs?: LogsCollector | undefined;
   readonly exception?: ExceptionCollector | undefined;
   readonly performance?: PerformanceCollector | undefined;
@@ -62,6 +65,7 @@ export function diagnose(
   alerts.push(...detectNPlusOne(queries, thresholds));
   alerts.push(...detectDuplicates(queries));
   alerts.push(...detectSlowQueries(queries, thresholds));
+  alerts.push(...detectResolverLoops(input.graphql?.resolvers ?? [], thresholds));
 
   for (const block of input.performance?.eventLoop.blocks ?? []) {
     if (block.durationMs < thresholds.eventLoopBlockMs) continue;
@@ -174,6 +178,36 @@ function detectNPlusOne(queries: readonly QueryRecord[], thresholds: Thresholds)
         queryIds: group.slice(0, MAX_EVIDENCE_ITEMS * 5).map((query) => query.id),
       },
       ...originOf(first.origin),
+    });
+  }
+  return alerts;
+}
+
+/** A resolver run once per item of a list: each run may hide a query, the GraphQL N+1. */
+function detectResolverLoops(
+  resolvers: readonly GraphqlResolver[],
+  thresholds: Thresholds,
+): Alert[] {
+  const groups = new Map<string, GraphqlResolver[]>();
+  for (const resolver of resolvers) {
+    const group = groups.get(resolver.field);
+    if (group === undefined) groups.set(resolver.field, [resolver]);
+    else group.push(resolver);
+  }
+  const alerts: Alert[] = [];
+  for (const [field, group] of groups) {
+    if (group.length < thresholds.nPlusOne) continue;
+    const totalMs = group.reduce((sum, resolver) => sum + resolver.durationMs, 0);
+    alerts.push({
+      code: 'resolver-loop',
+      severity: 'warning',
+      message: `The resolver ${field} ran ${group.length} times (${round(totalMs)} ms in all): a loop over a list, where a batching loader (DataLoader) would make one call.`,
+      evidence: {
+        field,
+        count: group.length,
+        totalMs,
+        paths: group.slice(0, MAX_EVIDENCE_ITEMS).map((resolver) => resolver.path),
+      },
     });
   }
   return alerts;

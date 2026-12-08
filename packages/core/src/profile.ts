@@ -20,6 +20,7 @@ export type AlertCode =
   | 'n+1'
   | 'duplicate-query'
   | 'slow-query'
+  | 'resolver-loop'
   | 'event-loop-blocked'
   | 'profiler-overhead'
   | 'unhandled-rejection'
@@ -32,6 +33,7 @@ export const ALERT_CODES: readonly AlertCode[] = [
   'n+1',
   'duplicate-query',
   'slow-query',
+  'resolver-loop',
   'event-loop-blocked',
   'profiler-overhead',
   'unhandled-rejection',

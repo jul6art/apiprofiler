@@ -289,6 +289,37 @@ export interface ViewsCollector {
   readonly dropped?: number;
 }
 
+/** A GraphQL operation executed during the profile. */
+export interface GraphqlOperation {
+  /** query, mutation or subscription. */
+  readonly type: string;
+  readonly name?: string;
+  /** The document, its literal values masked. */
+  readonly document?: string;
+  readonly start: number;
+  readonly durationMs: number;
+  /** Messages of the errors of its result. */
+  readonly errors: readonly string[];
+}
+
+/** A resolver run during the profile; default resolvers, which read a property, are left out. */
+export interface GraphqlResolver {
+  /** The parent type and the field: `Order.customer`. */
+  readonly field: string;
+  /** The path in the response: `orders.3.customer`. */
+  readonly path: string;
+  readonly returnType?: string;
+  readonly start: number;
+  readonly durationMs: number;
+  readonly error?: string;
+}
+
+export interface GraphqlCollector {
+  readonly operations: readonly GraphqlOperation[];
+  readonly resolvers: readonly GraphqlResolver[];
+  readonly dropped?: number;
+}
+
 /** The user a request was made as. */
 export interface SecurityCollector {
   /** A short name: the user's username, email, name or id. */
@@ -335,6 +366,7 @@ export interface BuiltInCollectors {
   readonly mails?: MailsCollector;
   readonly validation?: ValidationCollector;
   readonly views?: ViewsCollector;
+  readonly graphql?: GraphqlCollector;
 }
 
 /** Names of the built-in panels, in display order. */
@@ -354,4 +386,5 @@ export const BUILT_IN_PANELS: readonly (keyof BuiltInCollectors)[] = [
   'mails',
   'validation',
   'views',
+  'graphql',
 ];

@@ -132,13 +132,13 @@ export function createProfilerMcpServer(options: McpServerOptions): McpServer {
     {
       title: 'Read a panel',
       description:
-        'One panel of a profile, paginated: queries, log entries, outgoing calls, exceptions, dumps, cache calls, messages, e-mails, validation failures, templates or routes from offset, limit at a time.',
+        'One panel of a profile, paginated: queries, log entries, outgoing calls, exceptions, dumps, cache calls, messages, e-mails, validation failures, templates, GraphQL operations or routes from offset, limit at a time.',
       inputSchema: z.object({
         token,
         panel: z
           .string()
           .describe(
-            'request, performance, exception, logs, db, httpClient, dump, config, routing, security, cache, messages, mails, validation, views, or a custom panel.',
+            'request, performance, exception, logs, db, httpClient, dump, config, routing, security, cache, messages, mails, validation, views, graphql, or a custom panel.',
           ),
         offset: z.number().int().min(0).optional(),
         limit: z.number().int().min(1).max(200).optional(),

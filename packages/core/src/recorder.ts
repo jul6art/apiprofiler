@@ -12,6 +12,9 @@ import type {
   EventLoopBlock,
   ExceptionCollector,
   ExceptionRecord,
+  GraphqlCollector,
+  GraphqlOperation,
+  GraphqlResolver,
   HttpCallRecord,
   HttpClientCollector,
   LogEntry,
@@ -68,6 +71,8 @@ export interface Limits {
   readonly mails: number;
   readonly renders: number;
   readonly validationFailures: number;
+  readonly graphqlOperations: number;
+  readonly graphqlResolvers: number;
   /** Bytes kept of a request or response body. */
   readonly bodyBytes: number;
   /** Characters kept of a span attribute. */
@@ -87,6 +92,8 @@ export const DEFAULT_LIMITS: Limits = {
   mails: 100,
   renders: 200,
   validationFailures: 20,
+  graphqlOperations: 100,
+  graphqlResolvers: 2000,
   bodyBytes: 64 * 1024,
   attributeLength: 2000,
 };
@@ -169,6 +176,24 @@ export interface RenderInput {
   readonly startTime: number;
   readonly durationMs?: number;
   readonly keys?: readonly string[];
+  readonly error?: string;
+}
+
+export interface GraphqlOperationInput {
+  readonly type: string;
+  readonly name?: string;
+  readonly document?: string;
+  readonly startTime: number;
+  readonly durationMs: number;
+  readonly errors?: readonly string[];
+}
+
+export interface GraphqlResolverInput {
+  readonly field: string;
+  readonly path: string;
+  readonly returnType?: string;
+  readonly startTime: number;
+  readonly durationMs: number;
   readonly error?: string;
 }
 
@@ -472,6 +497,8 @@ export class ActiveProfile {
   readonly #messages: MessageRecord[] = [];
   readonly #mails: MailRecord[] = [];
   readonly #renders: RenderRecord[] = [];
+  readonly #graphqlOperations: GraphqlOperation[] = [];
+  readonly #graphqlResolvers: GraphqlResolver[] = [];
   readonly #validation: ValidationFailure[] = [];
   readonly #blocks: EventLoopBlock[] = [];
   readonly #custom = new Map<string, unknown[]>();
@@ -730,6 +757,36 @@ export class ActiveProfile {
     });
   }
 
+  addGraphqlOperation(input: GraphqlOperationInput): void {
+    this.#record(() => {
+      const limit = this.#recorder.limits.graphqlOperations;
+      if (!this.#hasRoom('graphql', this.#graphqlOperations.length, limit)) return;
+      this.#graphqlOperations.push({
+        type: input.type,
+        ...(input.name === undefined ? {} : { name: input.name }),
+        ...(input.document === undefined ? {} : { document: truncate(input.document, 10_000) }),
+        start: this.offset(input.startTime),
+        durationMs: input.durationMs,
+        errors: (input.errors ?? []).slice(0, 20),
+      });
+    });
+  }
+
+  addGraphqlResolver(input: GraphqlResolverInput): void {
+    this.#record(() => {
+      const limit = this.#recorder.limits.graphqlResolvers;
+      if (!this.#hasRoom('graphql', this.#graphqlResolvers.length, limit)) return;
+      this.#graphqlResolvers.push({
+        field: input.field,
+        path: input.path,
+        ...(input.returnType === undefined ? {} : { returnType: input.returnType }),
+        start: this.offset(input.startTime),
+        durationMs: input.durationMs,
+        ...(input.error === undefined ? {} : { error: input.error }),
+      });
+    });
+  }
+
   addRender(input: RenderInput): void {
     this.#record(() => {
       if (!this.#hasRoom('views', this.#renders.length, this.#recorder.limits.renders)) return;
@@ -925,6 +982,13 @@ export class ActiveProfile {
       const views: ViewsCollector = withDropped({ renders: this.#renders }, this.#dropped['views']);
       collectors['views'] = views;
     }
+    if (this.#graphqlOperations.length > 0 || this.#graphqlResolvers.length > 0) {
+      const graphql: GraphqlCollector = withDropped(
+        { operations: this.#graphqlOperations, resolvers: this.#graphqlResolvers },
+        this.#dropped['graphql'],
+      );
+      collectors['graphql'] = graphql;
+    }
     if (this.#validation.length > 0) {
       const validation: ValidationCollector = { failures: this.#validation };
       collectors['validation'] = validation;
@@ -955,6 +1019,9 @@ export class ActiveProfile {
       {
         durationMs,
         db,
+        ...(collectors['graphql'] === undefined
+          ? {}
+          : { graphql: collectors['graphql'] as GraphqlCollector }),
         logs,
         exception,
         performance: performanceData,

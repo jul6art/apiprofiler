@@ -7,6 +7,7 @@ import type {
   CacheCollector,
   DbCollector,
   ExceptionCollector,
+  GraphqlCollector,
   HttpClientCollector,
   LogsCollector,
   Profile,
@@ -155,6 +156,18 @@ describe('the preload', () => {
       messages: [{ system: 'rabbitmq', operation: 'send', destination: 'orders' }],
     });
     expect(profile.summary.counts.messages).toBe(1);
+  });
+
+  it('records the GraphQL operations and resolvers of GraphQL.js 16', async () => {
+    const profile = await read(storage, tokens['/graphql']);
+    const panel = profile.collectors['graphql'] as GraphqlCollector;
+    expect(panel.operations).toMatchObject([{ type: 'query', name: 'Orders', errors: [] }]);
+    // The instrumentation masks the values of the document.
+    expect(panel.operations[0]?.document).not.toContain('paid');
+    expect(panel.resolvers.filter((resolver) => resolver.field === 'Order.customer')).toHaveLength(
+      6,
+    );
+    expect(profile.summary.alerts).toContain('resolver-loop');
   });
 
   it('records the e-mails sent with nodemailer', async () => {

@@ -47,6 +47,7 @@
     "@opentelemetry/instrumentation-amqplib": "^0.73.1",
     "@opentelemetry/instrumentation-bunyan": "^0.71.1",
     "@opentelemetry/instrumentation-express": "^0.74.1",
+    "@opentelemetry/instrumentation-graphql": "^0.74.1",
     "@opentelemetry/instrumentation-http": "^0.302.0",
     "@opentelemetry/instrumentation-ioredis": "^0.74.1",
     "@opentelemetry/instrumentation-kafkajs": "^0.35.1",

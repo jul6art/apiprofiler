@@ -37,6 +37,7 @@ const PATHS: Readonly<Record<string, readonly string[]>> = {
   mail: ['M3 5h18v14H3z', 'm3 7 9 6 9-6'],
   validation: ['m9 11 3 3 8-8', 'M20 12v7a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h11'],
   views: ['M3 4h18v16H3z', 'M3 9h18', 'M9 9v11'],
+  graphql: ['M12 2 21 7v10l-9 5-9-5V7z', 'M12 2 3 17h18z'],
   copy: [
     'M9 9h11a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H10a1 1 0 0 1-1-1V9z',
     'M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1',

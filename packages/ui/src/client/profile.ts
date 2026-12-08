@@ -353,6 +353,7 @@ function relations(profile: Profile, children: readonly ProfileHeader[]): Child 
 
 function panelOfAlert(code: string): string | undefined {
   if (code === 'n+1' || code === 'duplicate-query' || code === 'slow-query') return 'db';
+  if (code === 'resolver-loop') return 'graphql';
   if (code === 'error-log' || code === 'deprecation') return 'logs';
   if (code === 'unhandled-rejection') return 'exception';
   if (code === 'event-loop-blocked' || code === 'profiler-overhead') return 'performance';

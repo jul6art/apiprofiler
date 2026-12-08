@@ -7,6 +7,14 @@ import { PGLiteSocketServer } from '@electric-sql/pglite-socket';
 import { SpanKind, trace } from '@opentelemetry/api';
 import bunyan from 'bunyan';
 import express from 'express';
+import {
+  GraphQLInt,
+  GraphQLList,
+  GraphQLObjectType,
+  GraphQLSchema,
+  GraphQLString,
+  graphql,
+} from 'graphql';
 import Redis from 'ioredis';
 import nodemailer from 'nodemailer';
 import pg from 'pg';
@@ -50,6 +58,30 @@ const redis = new Redis({
   disableClientInfo: true,
 });
 const mailer = nodemailer.createTransport({ jsonTransport: true });
+
+// GraphQL.js 16, seen through OpenTelemetry's instrumentation: six orders, a customer resolver each.
+const Order = new GraphQLObjectType({
+  name: 'Order',
+  fields: {
+    id: { type: GraphQLInt },
+    customer: {
+      type: new GraphQLObjectType({ name: 'Customer', fields: { name: { type: GraphQLString } } }),
+      resolve: async (order) => ({ name: `customer ${order.id}` }),
+    },
+  },
+});
+const schema = new GraphQLSchema({
+  query: new GraphQLObjectType({
+    name: 'Query',
+    fields: {
+      orders: {
+        type: new GraphQLList(Order),
+        args: { status: { type: GraphQLString } },
+        resolve: () => [1, 2, 3, 4, 5, 6].map((id) => ({ id })),
+      },
+    },
+  }),
+});
 
 const listen = (server) =>
   new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve(server.address().port)));
@@ -96,6 +128,12 @@ const app = createServer(async (request, response) => {
       attachments: [{ filename: 'invoice.pdf', content: 'pdf', contentType: 'application/pdf' }],
     });
     response.end('mailed');
+  } else if (request.url === '/graphql') {
+    const result = await graphql({
+      schema,
+      source: 'query Orders { orders(status: "paid") { id customer { name } } }',
+    });
+    response.end(JSON.stringify(result));
   } else if (request.url === '/publish') {
     // The span amqplib's instrumentation opens on a publish to the default exchange (no broker here).
     trace
@@ -129,7 +167,17 @@ const port = await listen(app);
 const tokens = {};
 for (const path of scenario === 'crash'
   ? ['/orders', '/crash']
-  : ['/orders', '/proxy', '/fail', '/logs', '/express/hello', '/cache', '/mail', '/publish']) {
+  : [
+      '/orders',
+      '/proxy',
+      '/fail',
+      '/logs',
+      '/express/hello',
+      '/cache',
+      '/mail',
+      '/publish',
+      '/graphql',
+    ]) {
   const response = await fetch(`http://localhost:${port}${path}`).catch(() => undefined);
   tokens[path] = response?.headers.get('x-debug-token') ?? null;
   await response?.text();

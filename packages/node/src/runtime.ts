@@ -15,6 +15,7 @@ import { readConfigFile } from './config-file.ts';
 import { watchConsole } from './console.ts';
 import { watchEventLoop } from './event-loop.ts';
 import { addSnippets } from './exceptions.ts';
+import { watchGraphql } from './graphql.ts';
 import { watchHttpServer } from './http-server.ts';
 import type { ProfilerOptions, ResolvedOptions } from './options.ts';
 import { resolveOptions } from './options.ts';
@@ -91,6 +92,7 @@ export class Runtime {
       watchConsole(this),
       watchProcess(this),
       watchEventLoop(this),
+      watchGraphql(this),
     );
     collectConfig(this.projectRoot)
       .then((config) => {
