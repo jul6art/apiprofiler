@@ -1,5 +1,5 @@
 import type { RouteEntry, ValidationInput } from '@apiprofiler/core';
-import type { ProfilerOptions } from '@apiprofiler/node';
+import type { ProfilerOptions, Runtime } from '@apiprofiler/node';
 import {
   ensureRequestProfile,
   handleNodeRequest,
@@ -69,6 +69,7 @@ const plugin: FastifyPluginAsync<ProfilerOptions> = async (fastify, options) => 
   // here. A callback hook: the profile becomes current for the rest of the request.
   fastify.addHook('onRequest', (request, reply, done) => {
     ensureRequestProfile(runtime, request.raw, reply.raw);
+    watchReplyViews(runtime, reply);
     done();
   });
 
@@ -142,4 +143,70 @@ function validationFailure(error: unknown): ValidationInput | undefined {
       };
     }),
   };
+}
+
+type ViewMethod = (
+  this: FastifyReply,
+  page: unknown,
+  data?: unknown,
+  ...rest: unknown[]
+) => unknown;
+
+/** The prototypes whose view methods are wrapped, with the names wrapped on each. */
+const watchedViews = new WeakMap<object, Set<string>>();
+
+/**
+ * Records the templates @fastify/view renders: `reply.view()` and `reply.viewAsync()` live on the
+ * prototype of Fastify's replies, where they are wrapped once, the first time a request sees them.
+ */
+function watchReplyViews(runtime: Runtime, reply: FastifyReply): void {
+  for (const name of ['view', 'viewAsync']) {
+    let owner: object | null = reply;
+    while (owner !== null && !Object.hasOwn(owner, name)) owner = Object.getPrototypeOf(owner);
+    if (owner === null || owner === reply) continue;
+    const names = watchedViews.get(owner) ?? new Set<string>();
+    if (names.has(name)) continue;
+    const original = (owner as Record<string, unknown>)[name];
+    if (typeof original !== 'function') continue;
+    names.add(name);
+    watchedViews.set(owner, names);
+    (owner as Record<string, unknown>)[name] = async function view(
+      this: FastifyReply,
+      page: unknown,
+      data?: unknown,
+      ...rest: unknown[]
+    ): Promise<unknown> {
+      const profile = profileOfRequest(this.request.raw);
+      if (profile === undefined) return (original as ViewMethod).call(this, page, data, ...rest);
+      const startTime = runtime.recorder.now();
+      const record = (error: unknown): void => {
+        try {
+          const locals = (this as { locals?: unknown }).locals;
+          profile.addRender({
+            template: typeof page === 'string' ? page : '(inline template)',
+            startTime,
+            durationMs: runtime.recorder.now() - startTime,
+            keys: [...new Set([...keysOf(locals), ...keysOf(data)])],
+            ...(error === undefined
+              ? {}
+              : { error: error instanceof Error ? error.message : String(error) }),
+          });
+        } catch (failure) {
+          runtime.reportError(failure);
+        }
+      };
+      try {
+        const result = await (original as ViewMethod).call(this, page, data, ...rest);
+        record(undefined);
+        return result;
+      } catch (error) {
+        record(error);
+        throw error;
+      }
+    };
+  }
+}
+
+function keysOf(value: unknown): string[] {
+  return typeof value === 'object' && value !== null ? Object.keys(value) : [];
 }

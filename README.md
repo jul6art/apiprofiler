@@ -73,7 +73,7 @@ rendered from a template and an e-mail.
   cache-manager, which NestJS's cache module uses), messages sent (RabbitMQ through amqplib, Kafka
   through kafkajs), e-mails (nodemailer, with a preview of the HTML in a sandbox that runs no script
   and fetches nothing), inputs the framework refused (Fastify's schemas, NestJS pipes), templates
-  rendered (Express's `res.render`, NestJS's `@Render()`), and GraphQL operations and resolvers
+  rendered (Express's `res.render`, NestJS's `@Render()`, `reply.view()` of `@fastify/view`), and GraphQL operations and resolvers
   (GraphQL.js 14 to 17), with an alert for a resolver run once per item of a list. The Events panel
   lists the lifecycle of the request (middlewares, hooks, guards) and, with
   `watchEvents(emitter)`, the application's own events. Every piece of code has its Copy button:
