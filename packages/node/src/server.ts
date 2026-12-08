@@ -5,6 +5,7 @@ import { Readable } from 'node:stream';
 import type { ReadableStream as NodeReadableStream } from 'node:stream/web';
 import type { ProfileStorage } from '@apiprofiler/core';
 import { isAllowedRequest } from '@apiprofiler/core';
+import { handleUiRequest } from '@apiprofiler/ui';
 import { pathOf } from './options.ts';
 import type { Runtime } from './runtime.ts';
 
@@ -27,7 +28,7 @@ export type ProfilerHandler = (
   context: HandlerContext,
 ) => Promise<Response | undefined> | Response | undefined;
 
-const handlers: ProfilerHandler[] = [];
+const handlers: ProfilerHandler[] = [handleUiRequest];
 
 /** Adds a handler of the profiler's routes; the UI and the MCP server register theirs. */
 export function registerHandler(handler: ProfilerHandler): void {
