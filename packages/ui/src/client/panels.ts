@@ -873,17 +873,20 @@ function httpPanel(httpClient: HttpClientCollector): Child {
 function cachePanel(cache: CacheCollector): Child {
   const total = cache.calls.reduce((sum, call) => sum + call.durationMs, 0);
   const errors = cache.calls.filter((call) => call.error !== undefined).length;
+  const reads = cache.calls.filter((call) => call.hit !== undefined);
+  const hits = reads.filter((call) => call.hit === true).length;
   return [
     h(
       'div',
       { class: 'kpis' },
       kpi(String(cache.calls.length), 'Calls'),
+      kpi(reads.length === 0 ? '–' : `${hits} / ${reads.length}`, 'Hits / reads'),
       kpi(duration(total), 'Time'),
       kpi(String(errors), 'Errors', errors > 0 ? 'warn' : ''),
     ),
     dropped(cache.dropped, 'call'),
     dataTable(
-      ['Time', 'Store', 'Command', 'Duration'],
+      ['Time', 'Store', 'Command', 'Result', 'Duration'],
       cache.calls.map((call) =>
         h(
           'tr',
@@ -897,6 +900,13 @@ function cachePanel(cache: CacheCollector): Child {
             ' ',
             origin(call.origin),
             call.error === undefined ? null : h('div', { class: 'error-text' }, call.error),
+          ),
+          h(
+            'td',
+            {},
+            call.hit === undefined
+              ? '–'
+              : h('span', { class: call.hit ? 'tag tag-ok' : 'tag' }, call.hit ? 'hit' : 'miss'),
           ),
           h('td', { class: 'num' }, duration(call.durationMs)),
         ),

@@ -1,11 +1,13 @@
 // An application run under the preload by preload.test.ts: `node --import <register> app.mjs <scenario>`.
 import { createServer } from 'node:http';
+import { createRequire } from 'node:module';
 import { createServer as createTcpServer } from 'node:net';
 import { getRuntime } from '@apiprofiler/node';
 import { PGlite } from '@electric-sql/pglite';
 import { PGLiteSocketServer } from '@electric-sql/pglite-socket';
 import { SpanKind, trace } from '@opentelemetry/api';
 import bunyan from 'bunyan';
+import { createCache } from 'cache-manager';
 import express from 'express';
 import {
   GraphQLInt,
@@ -16,6 +18,7 @@ import {
   graphql,
 } from 'graphql';
 import Redis from 'ioredis';
+import Memcached from 'memcached';
 import nodemailer from 'nodemailer';
 import pg from 'pg';
 import pino from 'pino';
@@ -40,15 +43,29 @@ const client = new pg.Client({
 await client.connect();
 await client.query('CREATE TABLE items (id int, order_id int, password text)');
 
-// A Redis server of a few lines: every command gets +OK.
+// A Redis server of a few lines: GET of a key named missing finds nothing, the rest gets +OK.
 const fakeRedis = createTcpServer((socket) => {
   socket.on('data', (chunk) => {
-    const commands = String(chunk)
-      .split('\r\n')
-      .filter((line) => /^\*\d+$/.test(line)).length;
-    socket.write('+OK\r\n'.repeat(commands));
+    const lines = String(chunk).split('\r\n');
+    let answer = '';
+    for (let index = 0; index < lines.length; index++) {
+      const count = /^\*(\d+)$/.exec(lines[index] ?? '');
+      if (count === null) continue;
+      const words = [];
+      for (let word = 0; word < Number(count[1]); word++) words.push(lines[index + 2 + word * 2]);
+      answer += words[0]?.toLowerCase() === 'get' && words[1] === 'missing' ? '$-1\r\n' : '+OK\r\n';
+    }
+    socket.write(answer);
   });
 });
+// A memcached server of a few lines: nothing is found, everything is stored.
+const fakeMemcached = createTcpServer((socket) => {
+  socket.on('data', (chunk) => {
+    const text = String(chunk);
+    socket.write(text.startsWith('get ') ? 'END\r\n' : 'STORED\r\n');
+  });
+});
+await new Promise((resolve) => fakeMemcached.listen(0, '127.0.0.1', resolve));
 await new Promise((resolve) => fakeRedis.listen(0, '127.0.0.1', resolve));
 const redis = new Redis({
   host: '127.0.0.1',
@@ -58,6 +75,13 @@ const redis = new Redis({
   disableClientInfo: true,
 });
 const mailer = nodemailer.createTransport({ jsonTransport: true });
+const cache = createCache();
+// memcached's instrumentation expects CommonJS: required, the module is instrumented; imported as
+// an ES module above, the failing patch is caught and the import still works.
+const require = createRequire(import.meta.url);
+const MemcachedClient = require('memcached');
+const memcached = new MemcachedClient(`127.0.0.1:${fakeMemcached.address().port}`, { retries: 0 });
+if (MemcachedClient !== Memcached) throw new Error('memcached: two copies of the module');
 
 // GraphQL.js 16, seen through OpenTelemetry's instrumentation: six orders, a customer resolver each.
 const Order = new GraphQLObjectType({
@@ -118,6 +142,20 @@ const app = createServer(async (request, response) => {
   } else if (request.url === '/cache') {
     await redis.set('user:7', 'Ada');
     await redis.get('user:7');
+    await redis.get('missing');
+    response.end('cached');
+  } else if (request.url === '/cache-manager') {
+    await cache.get('user:8');
+    await cache.wrap('user:8', async () => 'Ada');
+    await cache.get('user:8');
+    response.end('cached');
+  } else if (request.url === '/memcached') {
+    await new Promise((resolve, reject) =>
+      memcached.set('user:9', 'Ada', 60, (error) => (error ? reject(error) : resolve())),
+    );
+    await new Promise((resolve, reject) =>
+      memcached.get('user:9', (error, value) => (error ? reject(error) : resolve(value))),
+    );
     response.end('cached');
   } else if (request.url === '/mail') {
     await mailer.sendMail({
@@ -174,6 +212,8 @@ for (const path of scenario === 'crash'
       '/logs',
       '/express/hello',
       '/cache',
+      '/cache-manager',
+      '/memcached',
       '/mail',
       '/publish',
       '/graphql',
@@ -188,6 +228,8 @@ await getRuntime()?.recorder.flush();
 process.stdout.write(JSON.stringify(tokens));
 redis.disconnect();
 fakeRedis.close();
+memcached.end();
+fakeMemcached.close();
 await client.end();
 await database.stop();
 app.close();

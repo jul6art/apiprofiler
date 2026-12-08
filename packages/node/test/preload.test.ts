@@ -48,6 +48,7 @@ describe('the preload', () => {
   let directory: string;
   let storage: FileStorage;
   let tokens: Record<string, string | null>;
+  let stderr: string;
 
   beforeAll(async () => {
     directory = await mkdtemp(join(tmpdir(), 'apiprofiler-preload-'));
@@ -56,6 +57,7 @@ describe('the preload', () => {
     if (result.code !== 0)
       throw new Error(`The fixture failed (${result.code}):\n${result.stderr}`);
     tokens = JSON.parse(result.stdout) as Record<string, string | null>;
+    stderr = result.stderr;
   }, 60_000);
 
   afterAll(async () => {
@@ -140,14 +142,40 @@ describe('the preload', () => {
     // The first command connects (lazyConnect) and waits in ioredis' offline queue, which sends
     // it again: it is listed once.
     const calls = [...cache.calls].sort((a, b) => a.start - b.start);
-    expect(calls.map((call) => [call.system, call.operation, call.statement])).toEqual([
-      ['redis', 'set', 'set user:7 [1 other arguments]'],
-      ['redis', 'connect', 'connect'],
-      ['redis', 'get', 'get user:7'],
+    expect(calls.map((call) => [call.system, call.operation, call.statement, call.hit])).toEqual([
+      ['redis', 'set', 'set user:7 [1 other arguments]', undefined],
+      ['redis', 'connect', 'connect', undefined],
+      ['redis', 'get', 'get user:7', true],
+      ['redis', 'get', 'get missing', false],
     ]);
     expect(calls[0]?.origin?.file).toMatch(/fixtures\/app\.mjs$/);
-    expect(profile.summary.counts.cacheCalls).toBe(3);
+    expect(profile.summary.counts.cacheCalls).toBe(4);
     expect(profile.summary.counts.queries).toBe(0);
+  });
+
+  it('records the calls to a cache-manager cache, hits and misses', async () => {
+    const profile = await read(storage, tokens['/cache-manager']);
+    const calls = (profile.collectors['cache'] as CacheCollector).calls;
+    expect(calls.map((call) => [call.system, call.statement, call.hit])).toEqual([
+      ['cache-manager', 'get user:8', false],
+      ['cache-manager', 'wrap user:8', false],
+      ['cache-manager', 'get user:8', true],
+    ]);
+    expect(calls[0]?.origin?.file).toMatch(/fixtures\/app\.mjs$/);
+  });
+
+  it('leaves a module as it is when its instrumentation fails, and says so', () => {
+    // memcached's instrumentation expects CommonJS: on the ES module import it throws.
+    expect(stderr).toMatch(/could not instrument memcached: it is left as it is/);
+  });
+
+  it('records the calls to memcached', async () => {
+    const profile = await read(storage, tokens['/memcached']);
+    const calls = (profile.collectors['cache'] as CacheCollector).calls;
+    expect(calls.map((call) => [call.system, call.operation])).toEqual([
+      ['memcached', 'set'],
+      ['memcached', 'get'],
+    ]);
   });
 
   it('records the messages sent to a broker', async () => {

@@ -147,6 +147,7 @@ export interface CacheCallInput {
   readonly durationMs: number;
   readonly spanId?: string;
   readonly error?: string;
+  readonly hit?: boolean;
   readonly origin?: CodeLocation;
 }
 
@@ -729,6 +730,7 @@ export class ActiveProfile {
         durationMs: input.durationMs,
         ...(input.spanId === undefined ? {} : { spanId: input.spanId }),
         ...(input.error === undefined ? {} : { error: input.error }),
+        ...(input.hit === undefined ? {} : { hit: input.hit }),
         ...(input.origin === undefined ? {} : { origin: input.origin }),
       });
     });

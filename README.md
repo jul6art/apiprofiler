@@ -69,7 +69,8 @@ rendered from a template and an e-mail.
   Fastify and NestJS), exceptions, logs (console, pino, winston, bunyan), outgoing HTTP, database
   (with N+1, duplicate and slow query detection), `dump()`, routing (the matched route and the whole
   table), security (the user and their roles) and configuration. Then, when the request has some:
-  cache calls (Redis through ioredis or node-redis), messages sent (RabbitMQ through amqplib, Kafka
+  cache calls with their hits and misses (Redis through ioredis or node-redis, memcached,
+  cache-manager, which NestJS's cache module uses), messages sent (RabbitMQ through amqplib, Kafka
   through kafkajs), e-mails (nodemailer, with a preview of the HTML in a sandbox that runs no script
   and fetches nothing), inputs the framework refused (Fastify's schemas, NestJS pipes), templates
   rendered (Express's `res.render`, NestJS's `@Render()`), and GraphQL operations and resolvers

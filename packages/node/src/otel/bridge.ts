@@ -13,6 +13,7 @@ import { GraphQLInstrumentation } from '@opentelemetry/instrumentation-graphql';
 import { HttpInstrumentation } from '@opentelemetry/instrumentation-http';
 import { IORedisInstrumentation } from '@opentelemetry/instrumentation-ioredis';
 import { KafkaJsInstrumentation } from '@opentelemetry/instrumentation-kafkajs';
+import { MemcachedInstrumentation } from '@opentelemetry/instrumentation-memcached';
 import { MongoDBInstrumentation } from '@opentelemetry/instrumentation-mongodb';
 import { MySQL2Instrumentation } from '@opentelemetry/instrumentation-mysql2';
 import { NestInstrumentation } from '@opentelemetry/instrumentation-nestjs-core';
@@ -26,10 +27,12 @@ import { TracerProvider } from '@opentelemetry/sdk-trace';
 import { isIgnored } from '../options.ts';
 import type { Runtime } from '../runtime.ts';
 import { useProcessor, warnOnForeignProvider } from './attach.ts';
+import { CacheManagerInstrumentation } from './cache-manager.ts';
 import { ProfileLogProcessor } from './logs.ts';
 import { NodemailerInstrumentation } from './nodemailer.ts';
 import { ProfileSpanProcessor } from './processor.ts';
 import {
+  CACHE_HIT_ATTRIBUTE,
   LINKED_LINK_ATTRIBUTE,
   LINKED_TOKEN_ATTRIBUTE,
   RESENT_ATTRIBUTE,
@@ -69,7 +72,7 @@ export function installBridge(runtime: Runtime): boolean {
 }
 
 function instrumentations(runtime: Runtime): Instrumentation[] {
-  return [
+  return guarded(runtime, [
     new HttpInstrumentation({
       ignoreIncomingRequestHook: (request: IncomingMessage) => {
         try {
@@ -100,8 +103,10 @@ function instrumentations(runtime: Runtime): Instrumentation[] {
     // Cache stores and message brokers: the cache and messages panels.
     // GraphQL.js 14 to 16; version 17 publishes on tracing channels, read without the preload.
     new GraphQLInstrumentation({ ignoreTrivialResolveSpans: true, mergeItems: false }),
-    new IORedisInstrumentation({ requestHook: markResentCommand() }),
-    new RedisInstrumentation(),
+    new IORedisInstrumentation({ requestHook: markResentCommand(), responseHook: markCacheHit }),
+    new RedisInstrumentation({ responseHook: markCacheHit }),
+    new MemcachedInstrumentation(),
+    new CacheManagerInstrumentation(runtime),
     new AmqplibInstrumentation(),
     new KafkaJsInstrumentation(),
     new NodemailerInstrumentation(runtime),
@@ -118,7 +123,47 @@ function instrumentations(runtime: Runtime): Instrumentation[] {
     new PinoInstrumentation({ disableLogCorrelation: true }),
     new WinstonInstrumentation({ disableLogCorrelation: true }),
     new BunyanInstrumentation({ disableLogCorrelation: true }),
-  ];
+  ]);
+}
+
+interface Patchable {
+  readonly name?: string;
+  patch?: (exports: unknown, version?: string) => unknown;
+  unpatch?: (exports?: unknown, version?: string) => void;
+  readonly files?: readonly Patchable[];
+}
+
+/**
+ * An instrumentation that fails while patching a module (memcached's under ES modules, which
+ * expects CommonJS) would throw into the application's import. Each patch is guarded instead:
+ * on failure the module is left as it is, and the profiler says so once.
+ */
+function guarded(runtime: Runtime, list: Instrumentation[]): Instrumentation[] {
+  for (const instrumentation of list) {
+    // The definitions the instrumentation patches with: getModuleDefinitions() builds new ones.
+    const modules = (instrumentation as unknown as { _modules?: unknown })._modules;
+    const definitions = Array.isArray(modules) ? (modules as Patchable[]) : [];
+    for (const definition of definitions) {
+      for (const target of [definition, ...(definition.files ?? [])]) {
+        const patch = target.patch;
+        if (typeof patch !== 'function') continue;
+        target.patch = (exports, version) => {
+          try {
+            return patch.call(target, exports, version);
+          } catch (error) {
+            runtime.reportError(
+              new Error(
+                `${instrumentation.instrumentationName} could not instrument ${target.name ?? definition.name ?? 'a module'}: it is left as it is.`,
+                { cause: error },
+              ),
+            );
+            return exports;
+          }
+        };
+      }
+    }
+  }
+  return list;
 }
 
 function linkProfile(
@@ -142,4 +187,16 @@ function markResentCommand(): (span: Span, info: { cmdArgs: unknown }) => void {
     if (sent.has(cmdArgs)) span.setAttribute(RESENT_ATTRIBUTE, true);
     else sent.add(cmdArgs);
   };
+}
+
+/** Redis reads of one key: a null or empty answer is a miss. */
+const CACHE_READS = new Set(['get', 'getex', 'getdel', 'hget', 'hgetall', 'json.get']);
+
+function markCacheHit(span: Span, command: string, _args: unknown, response: unknown): void {
+  if (!CACHE_READS.has(command.toLowerCase())) return;
+  const empty =
+    response === null ||
+    response === undefined ||
+    (typeof response === 'object' && Object.keys(response).length === 0);
+  span.setAttribute(CACHE_HIT_ATTRIBUTE, !empty);
 }

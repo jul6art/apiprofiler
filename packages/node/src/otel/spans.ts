@@ -8,6 +8,8 @@ export const LINKED_TOKEN_ATTRIBUTE = 'apiprofiler.linked_token';
 export const LINKED_LINK_ATTRIBUTE = 'apiprofiler.linked_link';
 /** On a command a client sends again (ioredis' offline queue, a retry): the first span is the call. */
 export const RESENT_ATTRIBUTE = 'apiprofiler.resent';
+/** On the read of a cache key: whether it was found. */
+export const CACHE_HIT_ATTRIBUTE = 'apiprofiler.cache.hit';
 
 const KINDS: readonly SpanKind[] = ['internal', 'server', 'client', 'producer', 'consumer'];
 const CACHE_SYSTEMS = new Set(['redis', 'memcached', 'valkey']);

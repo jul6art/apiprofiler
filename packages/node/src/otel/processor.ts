@@ -7,6 +7,7 @@ import { callSite } from '../api.ts';
 import { describeError } from '../exceptions.ts';
 import type { Runtime } from '../runtime.ts';
 import {
+  CACHE_HIT_ATTRIBUTE,
   categoryOf,
   dbSystem,
   displayName,
@@ -235,6 +236,7 @@ export class ProfileSpanProcessor implements SpanProcessor {
         ...(linkedLink === undefined ? {} : { profileLink: linkedLink }),
       });
     } else if (category === 'cache' && attributes[RESENT_ATTRIBUTE] !== true) {
+      const hit = attributes[CACHE_HIT_ATTRIBUTE];
       const statement = text(attributes, 'db.query.text', 'db.statement');
       profile.addCacheCall({
         system: dbSystem(attributes) ?? 'cache',
@@ -247,6 +249,7 @@ export class ProfileSpanProcessor implements SpanProcessor {
         durationMs,
         spanId: span.spanContext().spanId,
         ...(failed && error !== undefined ? { error } : {}),
+        ...(typeof hit === 'boolean' ? { hit } : {}),
         ...(entry.origin === undefined ? {} : { origin: entry.origin }),
       });
     } else if (category === 'queue' && span.kind !== SpanKind.CONSUMER) {
