@@ -75,6 +75,12 @@ const plugin: FastifyPluginAsync<ProfilerOptions> = async (fastify, options) => 
     );
   });
 
+  // Authentication plugins put the user on Fastify's request, not on Node's.
+  fastify.addHook('onResponse', async (request) => {
+    const user = (request as { user?: unknown }).user;
+    if (user !== undefined) profileOfRequest(request.raw)?.setUser(user);
+  });
+
   fastify.addHook('onError', async (request, _reply, error) => {
     recordHandlerError(runtime, profileOfRequest(request.raw), error);
   });

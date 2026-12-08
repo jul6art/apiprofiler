@@ -35,6 +35,10 @@ export function profiler(options: ProfilerOptions = {}): MiddlewareHandler {
 
     try {
       if (context.error !== undefined) recordHandlerError(runtime, profile, context.error);
+      // Hono's auth middlewares keep the user in the context: jwt() as jwtPayload.
+      const read = context.get as unknown as (key: string) => unknown;
+      const user = read('user') ?? read('jwtPayload');
+      if (user !== undefined) profile.setUser(user);
       // The endpoint is the last matched route that is not a middleware on every path.
       const routes = matchedRoutes(context);
       let index = routes.length - 1;

@@ -43,6 +43,14 @@ beforeAll(async () => {
         // Blocks the event loop on purpose.
       }
       response.end('done');
+    } else if (url.pathname === '/me') {
+      (request as unknown as { user: unknown }).user = {
+        id: 7,
+        username: 'ada',
+        roles: ['admin', 'billing'],
+        password: 'x',
+      };
+      response.end('me');
     } else if (url.pathname === '/page') {
       const html = '<!doctype html><html><body><h1>Page</h1></body></html>';
       response.setHeader('content-type', 'text/html; charset=utf-8');
@@ -249,6 +257,26 @@ describe('request profiles without the preload', () => {
     } finally {
       runtime.mounted = false;
     }
+  });
+
+  it('records the user a request was made as', async () => {
+    const response = await fetch(`${app.url}/me`);
+    await response.text();
+    const profile = await waitForProfile(storage, response.headers.get('x-debug-token'));
+    expect(profile.summary.user).toBe('ada');
+    expect(profile.collectors['security']).toEqual({
+      label: 'ada',
+      roles: ['admin', 'billing'],
+      user: {
+        t: 'object',
+        props: {
+          id: 7,
+          username: 'ada',
+          roles: { t: 'array', items: ['admin', 'billing'] },
+          password: { t: 'redacted' },
+        },
+      },
+    });
   });
 
   it('records nothing outside a request', () => {

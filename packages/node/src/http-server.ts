@@ -85,6 +85,11 @@ function openRequestProfile(
     profile.stopTiming();
     try {
       profile.routes = runtime.routes?.();
+      try {
+        profile.setUser(runtime.options.getUser(request));
+      } catch (error) {
+        runtime.reportError(error);
+      }
       const endTime = recorder.now();
       profile.setRequestBody(requestBody.result(request.headers['content-type']), captureBodies);
       const contentType = response.getHeader('content-type');
