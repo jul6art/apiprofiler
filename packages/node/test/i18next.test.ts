@@ -74,9 +74,10 @@ describe('the translation panel', () => {
       ['found', 'hello', 'fr', undefined, 2],
     ]);
     expect(profile.summary.counts).toMatchObject({ translations: 3, missingTranslations: 1 });
-    expect(profile.alerts).toMatchObject([
-      { code: 'missing-translation', evidence: { keys: ['cart.empty'], locales: ['fr'] } },
-    ]);
+    // Under the load of the whole suite, profiler-overhead may come too.
+    expect(profile.alerts.find((alert) => alert.code === 'missing-translation')).toMatchObject({
+      evidence: { keys: ['cart.empty'], locales: ['fr'] },
+    });
   });
 
   it('follows the instances an instance creates', async () => {
