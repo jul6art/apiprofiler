@@ -34,6 +34,11 @@ export interface ProfilerOptions {
   readonly toolbar?: boolean;
   /** Name of the service, shown in profiles. Defaults to the `name` of the project's `package.json`. */
   readonly service?: string;
+  /**
+   * Token the UI and the MCP server require, as `Authorization: Bearer <token>` or in a cookie
+   * set by `?access_token=<token>`. Defaults to APIPROFILER_TOKEN; required in production.
+   */
+  readonly accessToken?: string;
 }
 
 export interface ResolvedOptions {
@@ -50,6 +55,7 @@ export interface ResolvedOptions {
   readonly ide: string;
   readonly toolbar: boolean;
   readonly service: string | undefined;
+  readonly accessToken: string | undefined;
 }
 
 export const DEFAULT_PATH = '/_profiler';
@@ -126,6 +132,7 @@ export function resolveOptions(
     ide: options.ide ?? 'vscode',
     toolbar: options.toolbar ?? true,
     service: options.service,
+    accessToken: options.accessToken ?? (env['APIPROFILER_TOKEN'] || undefined),
   };
 }
 

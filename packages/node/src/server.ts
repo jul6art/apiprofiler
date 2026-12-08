@@ -1,3 +1,4 @@
+import { createHash, timingSafeEqual } from 'node:crypto';
 import type { IncomingMessage, Server, ServerResponse } from 'node:http';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -66,6 +67,12 @@ export async function handleProfilerRequest(
     );
   }
 
+  const token = runtime.options.accessToken;
+  if (token !== undefined) {
+    const denied = checkAccess(request, url, token, basePath);
+    if (denied !== undefined) return denied;
+  }
+
   const context: HandlerContext = {
     storage: runtime.storage,
     basePath,
@@ -82,6 +89,69 @@ export async function handleProfilerRequest(
     return json({ error: 'The profiler failed to answer; see the application output.' }, 500);
   }
   return json({ error: 'Not found' }, 404);
+}
+
+const COOKIE = 'apiprofiler_access';
+
+/**
+ * With an access token, every route of the profiler requires it: `Authorization: Bearer`
+ * (agents, scripts), or a cookie that `?access_token=` sets once (browsers). Returns the
+ * answer that refuses or sets the cookie, or nothing when the request may go on.
+ */
+function checkAccess(
+  request: Request,
+  url: URL,
+  token: string,
+  basePath: string,
+): Response | undefined {
+  const given = url.searchParams.get('access_token');
+  if (given !== null) {
+    if (!sameSecret(given, token)) return json({ error: 'Unauthorized: wrong access token.' }, 401);
+    url.searchParams.delete('access_token');
+    const secure = url.protocol === 'https:' ? '; Secure' : '';
+    return new Response(null, {
+      status: 303,
+      headers: {
+        location: `${url.pathname}${url.search}`,
+        'set-cookie': `${COOKIE}=${encodeURIComponent(token)}; Path=${basePath}; HttpOnly; SameSite=Strict${secure}`,
+        'cache-control': 'no-store',
+      },
+    });
+  }
+  const bearer = /^Bearer\s+(.+)$/i.exec(request.headers.get('authorization') ?? '')?.[1];
+  const cookie = cookieValue(request.headers.get('cookie'), COOKIE);
+  if (
+    (bearer !== undefined && sameSecret(bearer, token)) ||
+    (cookie !== undefined && sameSecret(cookie, token))
+  )
+    return undefined;
+  return json(
+    {
+      error:
+        'Unauthorized: this profiler requires its access token (Authorization: Bearer, or ?access_token= once in a browser).',
+    },
+    401,
+  );
+}
+
+function sameSecret(given: string, expected: string): boolean {
+  const a = createHash('sha256').update(given).digest();
+  const b = createHash('sha256').update(expected).digest();
+  return timingSafeEqual(a, b);
+}
+
+function cookieValue(header: string | null, name: string): string | undefined {
+  for (const part of (header ?? '').split(';')) {
+    const [key, ...value] = part.trim().split('=');
+    if (key === name) {
+      try {
+        return decodeURIComponent(value.join('='));
+      } catch {
+        return undefined;
+      }
+    }
+  }
+  return undefined;
 }
 
 /** Serves a `node:http` request to the profiler's path; returns false for any other path. */
