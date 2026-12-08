@@ -15,6 +15,6 @@ Every response also carries its profile in its headers:
 curl -i http://localhost:3000/api/orders
 ```
 
-`npm run demo` builds the packages and starts the server under the preload
-(`node --import @apiprofiler/node/register`), as `apiprofiler dev` will. Profiles are written to
+`npm run demo` builds the packages and starts the server with `apiprofiler dev`, which preloads
+the profiler. Profiles are written to
 `.apiprofiler/` at the root of the repository. Set `PORT` to use another port.

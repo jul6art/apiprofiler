@@ -19,7 +19,7 @@
     "format": "biome check --write .",
     "test": "vitest run",
     "check": "biome ci . && tsc -b && vitest run",
-    "demo": "tsc -b && node --import @apiprofiler/node/register examples/shop/server.mjs"
+    "demo": "tsc -b && apiprofiler dev -- node examples/shop/server.mjs"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.10",
