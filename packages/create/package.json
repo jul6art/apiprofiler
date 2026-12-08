@@ -1,7 +1,7 @@
 {
   "name": "@apiprofiler/create",
   "version": "0.0.2",
-  "description": "Sets up apiprofiler in a project: npm init @apiprofiler. Work in progress.",
+  "description": "npm init @apiprofiler: sets apiprofiler up in a project, a per-request profiler for JavaScript backends. Work in progress.",
   "keywords": [
     "profiler",
     "web-profiler",
@@ -24,6 +24,7 @@
   },
   "license": "MIT",
   "author": "Jul6art",
+  "type": "module",
   "bin": {
     "create-apiprofiler": "bin/create-apiprofiler.js"
   },
