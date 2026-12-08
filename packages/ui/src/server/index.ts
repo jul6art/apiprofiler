@@ -25,6 +25,12 @@ export interface UiContext {
 const WRITE_DELAY_MS = 10_000;
 
 const PACKAGE_ROOT = join(fileURLToPath(new URL('.', import.meta.url)), '..', '..');
+/** Folders of the UI's files: the compiled client and the stylesheets and pictures. */
+export const UI_FILES: { readonly client: string; readonly assets: string } = {
+  client: join(PACKAGE_ROOT, 'dist', 'client'),
+  assets: join(PACKAGE_ROOT, 'assets'),
+};
+
 const STATIC_ROOTS: Readonly<Record<string, string>> = {
   'assets/client/': join(PACKAGE_ROOT, 'dist', 'client'),
   'assets/': join(PACKAGE_ROOT, 'assets'),

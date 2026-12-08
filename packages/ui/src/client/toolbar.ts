@@ -15,23 +15,23 @@ interface PageCall {
   readonly url: string;
   readonly status: number;
   readonly token: string;
+  /** The X-Debug-Token-Link header: the profile on the server that answered. */
+  readonly link: string | undefined;
   readonly durationMs: number;
 }
 
 const STORAGE_KEY = 'apiprofiler-toolbar';
-const script = document.querySelector<HTMLScriptElement>('script[data-apiprofiler-token]');
+const script = document.querySelector<HTMLScriptElement>('script[data-apiprofiler-base]');
 const token = script?.dataset['apiprofilerToken'];
 const base = script?.dataset['apiprofilerBase'] ?? '/_profiler';
 
-if (
-  token !== undefined &&
-  /^[0-9a-z]{14}$/.test(token) &&
-  document.getElementById('apiprofiler-toolbar') === null
-) {
-  mount(token);
+// A page the application rendered has its token; a page of a separate frontend (the Vite
+// plugin) has none, and the toolbar lists the calls to the API only.
+if (script !== null && document.getElementById('apiprofiler-toolbar') === null) {
+  mount(token !== undefined && /^[0-9a-z]{14}$/.test(token) ? token : undefined);
 }
 
-function mount(pageToken: string): void {
+function mount(pageToken: string | undefined): void {
   const host = h('div', { id: 'apiprofiler-toolbar' });
   const root = host.attachShadow({ mode: 'open' });
   const bar = h('div', { class: 'bar', role: 'region', 'aria-label': 'apiprofiler toolbar' });
@@ -96,11 +96,7 @@ function mount(pageToken: string): void {
             h('span', { class: 'method' }, call.method),
             h('span', { class: 'url', title: call.url }, call.url),
             h('span', { class: 'time' }, duration(call.durationMs)),
-            h(
-              'a',
-              { href: `${base}/${call.token}`, target: '_blank', rel: 'noopener' },
-              call.token,
-            ),
+            h('a', { href: profileHref(call), target: '_blank', rel: 'noopener' }, call.token),
           ),
         ),
       ),
@@ -112,6 +108,16 @@ function mount(pageToken: string): void {
     drawCalls();
   });
 
+  if (pageToken === undefined) {
+    replaceChildren(
+      bar,
+      h('span', { class: 'block muted' }, 'apiprofiler · calls of this page'),
+      callsBlock,
+    );
+    callsBlock.hidden = false;
+    replaceChildren(callsBlock, icon('http', 14), h('b', {}, '0'), ' calls');
+    return;
+  }
   void load(pageToken).then((header) => {
     replaceChildren(
       bar,
@@ -120,6 +126,15 @@ function mount(pageToken: string): void {
     );
   });
   replaceChildren(bar, h('span', { class: 'block muted' }, 'Profiling…'), callsBlock);
+}
+
+/**
+ * The page of a call's profile: the link its server gave, when it is a web link, else the
+ * profiler of this page's server.
+ */
+function profileHref(call: PageCall): string {
+  if (call.link !== undefined && /^https?:\/\//.test(call.link)) return call.link;
+  return `${base}/${call.token}`;
 }
 
 async function load(pageToken: string): Promise<ProfileHeader | undefined> {
@@ -230,6 +245,7 @@ function watchCalls(record: (call: PageCall) => void): void {
           url,
           status: response.status,
           token: responseToken,
+          link: response.headers.get('x-debug-token-link') ?? undefined,
           durationMs: performance.now() - started,
         });
       }
@@ -266,6 +282,7 @@ function watchCalls(record: (call: PageCall) => void): void {
             url: request.url,
             status: this.status,
             token: responseToken,
+            link: this.getResponseHeader('x-debug-token-link') ?? undefined,
             durationMs: performance.now() - request.started,
           });
         }
