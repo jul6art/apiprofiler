@@ -48,7 +48,8 @@ rendered from a template and an e-mail.
 ## What it does
 
 - **Frameworks:** Express 4 and 5, Fastify 5, NestJS 10 to 12, Hono 4.8 and later, plus a generic mode
-  for any server built on `node:http`.
+  for any server built on `node:http`; under the preload, Koa 2 and 3 get their route
+  (`@koa/router`) and their middlewares in the timeline.
 - **Collection:** automatic, through OpenTelemetry instrumentations and Node.js diagnostics channels —
   no database client to wrap, no middleware to write for each library.
 - **Install:** one command, which detects the framework and shows every change before writing it:

@@ -39,3 +39,40 @@ export async function waitForProfile(
   }
   throw new Error(`Profile ${token} was never written`);
 }
+
+/**
+ * Runs a fixture under the preload, with the profiles written to a directory; the fixture prints
+ * the tokens of its requests by path, as JSON, on its last line. Returns the profiles by path.
+ */
+export async function runFixture(
+  app: string,
+  directory: string,
+  env: Record<string, string> = {},
+): Promise<Record<string, Profile>> {
+  const { spawn } = await import('node:child_process');
+  const { fileURLToPath } = await import('node:url');
+  const { FileStorage } = await import('@apiprofiler/core');
+  const register = fileURLToPath(new URL('../dist/register.js', import.meta.url));
+  const child = spawn(process.execPath, ['--import', register, app], {
+    env: { ...process.env, APIPROFILER_DIR: directory, NODE_ENV: 'development', ...env },
+  });
+  let stdout = '';
+  let stderr = '';
+  child.stdout.on('data', (chunk) => {
+    stdout += String(chunk);
+  });
+  child.stderr.on('data', (chunk) => {
+    stderr += String(chunk);
+  });
+  const code = await new Promise<number | null>((resolve) => child.on('close', resolve));
+  if (code !== 0) throw new Error(`The fixture failed (${code}):\n${stderr}`);
+  const tokens = JSON.parse(stdout.trim().split('\n').at(-1) ?? '{}') as Record<string, string>;
+  const storage = new FileStorage({ directory });
+  const profiles: Record<string, Profile> = {};
+  for (const [path, token] of Object.entries(tokens)) {
+    const profile = await storage.read(token);
+    if (profile === undefined) throw new Error(`No profile for ${path}:\n${stderr}`);
+    profiles[path] = profile;
+  }
+  return profiles;
+}

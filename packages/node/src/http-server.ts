@@ -76,11 +76,10 @@ function openRequestProfile(
   runtime.context.enterWith(profile);
 
   const secure = (request.socket as TLSSocket).encrypted === true;
+  const link = runtime.profileLink(profile.token, request.headers.host, secure);
   response.setHeader('X-Debug-Token', profile.token);
-  response.setHeader(
-    'X-Debug-Token-Link',
-    runtime.profileLink(profile.token, request.headers.host, secure),
-  );
+  response.setHeader('X-Debug-Token-Link', link);
+  keepTokenHeaders(response, profile.token, link);
   exposeTokenHeaders(response);
   if (runtime.options.serverTiming) addServerTiming(response, profile);
 
@@ -250,6 +249,25 @@ function addServerTiming(response: ServerResponse, profile: ActiveProfile): void
       }
     } catch {
       // Never stand between the application and its response.
+    }
+    return (writeHead as (...rest: unknown[]) => ServerResponse).apply(this, args);
+  } as ServerResponse['writeHead'];
+}
+
+/**
+ * Puts the token headers back when the application removed them before answering: Koa's error
+ * handler removes every header before it writes its 500.
+ */
+function keepTokenHeaders(response: ServerResponse, token: string, link: string): void {
+  const writeHead = response.writeHead;
+  response.writeHead = function (this: ServerResponse, ...args: unknown[]) {
+    try {
+      if (!this.headersSent && this.getHeader('x-debug-token') === undefined) {
+        this.setHeader('X-Debug-Token', token);
+        this.setHeader('X-Debug-Token-Link', link);
+      }
+    } catch {
+      // Headers given to writeHead as an array: left as they are.
     }
     return (writeHead as (...rest: unknown[]) => ServerResponse).apply(this, args);
   } as ServerResponse['writeHead'];

@@ -14,6 +14,7 @@ import { HttpInstrumentation } from '@opentelemetry/instrumentation-http';
 import { IORedisInstrumentation } from '@opentelemetry/instrumentation-ioredis';
 import { KafkaJsInstrumentation } from '@opentelemetry/instrumentation-kafkajs';
 import { KnexInstrumentation } from '@opentelemetry/instrumentation-knex';
+import { KoaInstrumentation } from '@opentelemetry/instrumentation-koa';
 import { MemcachedInstrumentation } from '@opentelemetry/instrumentation-memcached';
 import { MongoDBInstrumentation } from '@opentelemetry/instrumentation-mongodb';
 import { MongooseInstrumentation } from '@opentelemetry/instrumentation-mongoose';
@@ -163,6 +164,8 @@ function instrumentations(runtime: Runtime): Instrumentation[] {
     ...unless('security', () => [new PassportInstrumentation()]),
     // The lifecycle of a request, in the timeline: middlewares and handlers, hooks, guards.
     new ExpressInstrumentation(),
+    // Koa has no adapter: its route and middlewares come from here.
+    new KoaInstrumentation(),
     new NestInstrumentation(),
     new fastifyOtel.FastifyOtelInstrumentation({
       registerOnInitialization: true,

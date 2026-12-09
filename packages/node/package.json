@@ -52,6 +52,7 @@
     "@opentelemetry/instrumentation-ioredis": "^0.74.1",
     "@opentelemetry/instrumentation-kafkajs": "^0.35.1",
     "@opentelemetry/instrumentation-knex": "^0.70.1",
+    "@opentelemetry/instrumentation-koa": "^0.74.1",
     "@opentelemetry/instrumentation-memcached": "^0.69.1",
     "@opentelemetry/instrumentation-mongodb": "^0.79.1",
     "@opentelemetry/instrumentation-mongoose": "^0.72.1",
@@ -77,8 +78,10 @@
     "access": "public"
   },
   "devDependencies": {
+    "@koa/router": "^15.7.1",
     "@types/better-sqlite3": "^9.6.0",
     "better-sqlite3": "^13.2.0",
+    "koa": "^3.3.0",
     "mysql2": "^3.26.1",
     "postgres": "^4.3.0",
     "postgres3": "npm:postgres@^3.4.11"
