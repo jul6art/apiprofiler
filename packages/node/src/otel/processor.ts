@@ -20,6 +20,7 @@ import {
   LINKED_LINK_ATTRIBUTE,
   LINKED_TOKEN_ATTRIBUTE,
   number,
+  originOf,
   PARAMS_ATTRIBUTE,
   parentSpanId,
   RESENT_ATTRIBUTE,
@@ -104,7 +105,7 @@ export class ProfileSpanProcessor implements SpanProcessor {
       const query = profile.profile !== null && categoryOf(span) === 'db' && !isConnection(span);
       let origin =
         profile.profile !== null && dbSystem(span.attributes) !== undefined
-          ? callSite(this.#runtime, this.onStart)
+          ? (originOf(span.attributes) ?? callSite(this.#runtime, this.onStart))
           : undefined;
       if (query) {
         const outer = this.#outerQuery(parentId);

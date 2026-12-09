@@ -1,4 +1,4 @@
-import type { SpanCategory, SpanKind } from '@apiprofiler/core';
+import type { CodeLocation, SpanCategory, SpanKind } from '@apiprofiler/core';
 import type { Attributes, HrTime } from '@opentelemetry/api';
 import type { ReadableSpan } from '@opentelemetry/sdk-trace';
 import { CATEGORY_ATTRIBUTE } from '../api.ts';
@@ -10,6 +10,39 @@ export const LINKED_LINK_ATTRIBUTE = 'apiprofiler.linked_link';
 export const RESENT_ATTRIBUTE = 'apiprofiler.resent';
 /** The parameters of a query, as a JSON array, from a driver that names none (SQLite). */
 export const PARAMS_ATTRIBUTE = 'apiprofiler.db.params';
+/**
+ * Where the application ran a query, from an instrumentation that knows it better than the stack
+ * of the span's start: postgres.js builds a query in the application's code and runs it later.
+ */
+const ORIGIN_FILE = 'apiprofiler.origin.file';
+const ORIGIN_LINE = 'apiprofiler.origin.line';
+const ORIGIN_COLUMN = 'apiprofiler.origin.column';
+const ORIGIN_FUNCTION = 'apiprofiler.origin.function';
+
+export function originAttributes(origin: CodeLocation): Attributes {
+  return {
+    [ORIGIN_FILE]: origin.file,
+    [ORIGIN_LINE]: origin.line,
+    ...(origin.column === undefined ? {} : { [ORIGIN_COLUMN]: origin.column }),
+    ...(origin.function === undefined ? {} : { [ORIGIN_FUNCTION]: origin.function }),
+  };
+}
+
+/** The origin an instrumentation put on a span, if any. */
+export function originOf(attributes: Attributes): CodeLocation | undefined {
+  const file = text(attributes, ORIGIN_FILE);
+  const line = number(attributes, ORIGIN_LINE);
+  if (file === undefined || line === undefined) return undefined;
+  const column = number(attributes, ORIGIN_COLUMN);
+  const name = text(attributes, ORIGIN_FUNCTION);
+  return {
+    file,
+    line,
+    ...(column === undefined ? {} : { column }),
+    ...(name === undefined ? {} : { function: name }),
+  };
+}
+
 /** On the read of a cache key: whether it was found. */
 export const CACHE_HIT_ATTRIBUTE = 'apiprofiler.cache.hit';
 

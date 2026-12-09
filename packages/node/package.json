@@ -78,6 +78,8 @@
   },
   "devDependencies": {
     "@types/better-sqlite3": "^9.6.0",
-    "better-sqlite3": "^13.2.0"
+    "better-sqlite3": "^13.2.0",
+    "postgres": "^4.3.0",
+    "postgres3": "npm:postgres@^3.4.11"
   }
 }

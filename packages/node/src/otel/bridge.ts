@@ -40,6 +40,7 @@ import { ProfileLogProcessor } from './logs.ts';
 import { NodemailerInstrumentation } from './nodemailer.ts';
 import { PassportInstrumentation } from './passport.ts';
 import { PgPoolInstrumentation } from './pg-explain.ts';
+import { PostgresJsInstrumentation } from './postgres-js.ts';
 import { ProfileSpanProcessor } from './processor.ts';
 import {
   CACHE_HIT_ATTRIBUTE,
@@ -122,6 +123,7 @@ function instrumentations(runtime: Runtime): Instrumentation[] {
       new MongoDBInstrumentation(),
       new OracleInstrumentation(),
       new SqliteInstrumentation(),
+      new PostgresJsInstrumentation(),
       // ORMs over a driver: their spans wrap the driver's, which the database panel keeps.
       new KnexInstrumentation(),
       mongooseInstrumentation(),
