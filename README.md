@@ -177,14 +177,13 @@ rendered from a template and an e-mail.
 | `@apiprofiler/express`, `/fastify`, `/nestjs`, `/hono` | Framework adapters, all passing one test suite                              | built  |
 | `@apiprofiler/ui`                                      | Web UI, precompiled, served locally                                         | built  |
 | `@apiprofiler/mcp`                                     | MCP server, over HTTP and stdio                                             | built  |
-| `@apiprofiler/cli`                                     | The `apiprofiler` command: `init`, `dev`, `run`, `mcp`                      | built  |
+| `@apiprofiler/cli`                                     | The `apiprofiler` command: `init`, `dev`, `run`, `mcp`, `import`            | built  |
 | `@apiprofiler/create`                                  | `npm init @apiprofiler`                                                     | built  |
 | `@apiprofiler/vite`                                    | Toolbar for frontends served by Vite                                        | built  |
 
-Next: the spec's v2 (translations, serializer, migrations, Socket.IO, LLM calls, custom collectors).
-
-Not covered yet: the preload under Bun and Deno. Oracle is instrumented,
-without an Oracle database in the test suite.
+Under Bun and Deno, Hono, Express and Fastify are profiled (requests, logs, errors), without the
+preload: no database or outgoing call there yet. Oracle is instrumented, without an Oracle database
+in the test suite.
 
 **The profile is a documented format**: its JSON schema ships with `@apiprofiler/core`
 (`@apiprofiler/core/profile.schema.json`), versioned with `schemaVersion`, for the tools that read
