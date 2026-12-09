@@ -23,6 +23,8 @@ export type SerializedNode =
       readonly stack?: string;
     }
   | { readonly t: 'circular' }
+  /** A property with a getter, which is not run: it may query, count or throw. */
+  | { readonly t: 'getter' }
   | { readonly t: 'depth'; readonly class?: string }
   | { readonly t: 'redacted' }
   | {
@@ -64,7 +66,21 @@ export function serialize(value: unknown, options: SerializeOptions = {}): Seria
   const isSensitiveKey = options.isSensitiveKey ?? (() => false);
   const seen = new Set<object>();
 
+  // A value that throws when looked at (a revoked proxy throws on instanceof and Array.isArray) is
+  // described as the error it throws: the rest of the value, and the log it belongs to, are kept.
   const walk = (input: unknown, depth: number): SerializedValue => {
+    try {
+      return walkValue(input, depth);
+    } catch (error) {
+      return {
+        t: 'error',
+        name: error instanceof Error ? error.name : 'Error',
+        message: error instanceof Error ? error.message : String(error),
+      };
+    }
+  };
+
+  const walkValue = (input: unknown, depth: number): SerializedValue => {
     switch (typeof input) {
       case 'string':
         return input.length > maxString
@@ -98,12 +114,14 @@ export function serialize(value: unknown, options: SerializeOptions = {}): Seria
     if (object instanceof RegExp) {
       return { t: 'regexp', value: object.toString() };
     }
-    if (object instanceof Error) {
+    // An error of another realm (vm, Jest's environments) is no instanceof this one's Error.
+    if (object instanceof Error || Object.prototype.toString.call(object) === '[object Error]') {
+      const error = object as Error;
       return {
         t: 'error',
-        name: object.name,
-        message: object.message,
-        ...(object.stack === undefined ? {} : { stack: object.stack }),
+        name: String(error.name),
+        message: String(error.message),
+        ...(typeof error.stack === 'string' ? { stack: error.stack } : {}),
       };
     }
     if (ArrayBuffer.isView(object) && !(object instanceof DataView)) {
@@ -154,7 +172,9 @@ export function serialize(value: unknown, options: SerializeOptions = {}): Seria
       for (const key of keys.slice(0, maxItems)) {
         props[key] = isSensitiveKey(key)
           ? { t: 'redacted' }
-          : walk(readProperty(object, key), depth + 1);
+          : isAccessor(object, key)
+            ? { t: 'getter' }
+            : walk(readProperty(object, key), depth + 1);
       }
       const name = className(object);
       const node =
@@ -172,6 +192,19 @@ export function serialize(value: unknown, options: SerializeOptions = {}): Seria
 
 function withMore<T extends object>(node: T, more: number): T {
   return more > 0 ? { ...node, more } : node;
+}
+
+/**
+ * A property read through a getter: left unrun, as util.inspect leaves it, since running it from
+ * the profiler could change what the application does (a lazy relation that queries, a counter).
+ */
+function isAccessor(object: object, key: string): boolean {
+  try {
+    const descriptor = Object.getOwnPropertyDescriptor(object, key);
+    return descriptor !== undefined && descriptor.get !== undefined;
+  } catch {
+    return false;
+  }
 }
 
 function readProperty(object: object, key: string): unknown {

@@ -54,6 +54,8 @@ export function valueTree(value: SerializedValue, depth = 0): HTMLElement {
       );
     case 'circular':
       return h('span', { class: 'v-meta' }, '[circular]');
+    case 'getter':
+      return h('span', { class: 'v-meta' }, '[Getter]');
     case 'depth':
       return h('span', { class: 'v-meta' }, `[${value.class ?? 'Object'}: too deep]`);
     case 'redacted':

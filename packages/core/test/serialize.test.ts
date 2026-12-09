@@ -76,13 +76,26 @@ describe('serialize', () => {
     });
   });
 
-  it('survives getters that throw', () => {
+  it('runs no getter: it may throw, query or count', () => {
+    let reads = 0;
     const object = {
+      plain: 1,
       get broken(): string {
         throw new Error('nope');
       },
+      get counted(): number {
+        reads += 1;
+        return reads;
+      },
     };
-    const result = serialize(object) as unknown as { props: { broken: { t: string } } };
-    expect(result.props.broken.t).toBe('error');
+    expect(serialize(object)).toEqual({
+      t: 'object',
+      props: { plain: 1, broken: { t: 'getter' }, counted: { t: 'getter' } },
+    });
+    expect(reads).toBe(0);
+    // A property that throws when read, as a revoked proxy's, is described, not thrown.
+    const { proxy, revoke } = Proxy.revocable({}, {});
+    revoke();
+    expect(() => serialize({ proxy })).not.toThrow();
   });
 });

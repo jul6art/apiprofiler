@@ -226,6 +226,8 @@ export function plainValue(value: SerializedValue): unknown {
       return `[function ${value.name}]`;
     case 'circular':
       return '[circular]';
+    case 'getter':
+      return '[Getter]';
     case 'depth':
       return `[${value.class ?? 'Object'}]`;
     case 'buffer':
