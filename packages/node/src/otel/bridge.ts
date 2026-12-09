@@ -1,4 +1,6 @@
 import type { IncomingMessage } from 'node:http';
+import { createRequire, isBuiltin } from 'node:module';
+import { sep } from 'node:path';
 import fastifyOtel from '@fastify/otel';
 import type { Span } from '@opentelemetry/api';
 import { context, logs, propagation, trace } from '@opentelemetry/api';
@@ -79,11 +81,42 @@ export function installBridge(runtime: Runtime): boolean {
   useProcessor(runtime, processor, 'opentelemetry');
   warnOnForeignProvider(runtime);
 
-  registerInstrumentations({
-    tracerProvider: provider,
-    instrumentations: instrumentations(runtime),
-  });
+  const installed = instrumentations(runtime);
+  registerInstrumentations({ tracerProvider: provider, instrumentations: installed });
+  warnOnEarlyLoads(runtime, installed);
   return true;
+}
+
+/**
+ * Says which observed libraries were loaded before the preload, from the modules already in
+ * CommonJS's cache (an ES module that imports a CommonJS package puts it there too): their
+ * instrumentations patch nothing, and what they do is missing from the profiles. A `--require`
+ * runs before `--import`, and an import above the preload's line runs before it.
+ */
+export function warnOnEarlyLoads(runtime: Runtime, installed: readonly Instrumentation[]): void {
+  try {
+    const names = new Set<string>();
+    for (const instrumentation of installed) {
+      const definitions = (
+        instrumentation as { getModuleDefinitions?: () => readonly { name: string }[] }
+      ).getModuleDefinitions?.();
+      for (const definition of definitions ?? []) {
+        if (!isBuiltin(definition.name)) names.add(definition.name);
+      }
+    }
+    const loaded = Object.keys(createRequire(import.meta.url).cache);
+    const early = [...names].filter((name) =>
+      loaded.some((file) =>
+        file.includes(`${sep}node_modules${sep}${name.replaceAll('/', sep)}${sep}`),
+      ),
+    );
+    if (early.length === 0) return;
+    runtime.log(
+      `${early.join(', ')} ${early.length === 1 ? 'was' : 'were'} loaded before the preload: what ${early.length === 1 ? 'it does' : 'they do'} is not profiled. Start the application with apiprofiler dev, or give --import @apiprofiler/node/register before any --require.`,
+    );
+  } catch (error) {
+    runtime.reportError(error);
+  }
 }
 
 function instrumentations(runtime: Runtime): Instrumentation[] {
