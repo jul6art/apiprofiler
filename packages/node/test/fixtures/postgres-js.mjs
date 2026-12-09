@@ -31,7 +31,26 @@ for (const path of ['/users', '/loop']) {
   if (answer.status !== 200) throw new Error(text);
   tokens[path] = answer.headers.get('x-debug-token');
 }
+// The plans of the first request's INSERT and SELECT, from the profiler, which has no pg pool:
+// through the application's sql. The profile is written after the response.
+const plans = [];
+for (const id of [1, 2]) {
+  let plan;
+  for (let attempt = 0; attempt < 50 && plan === undefined; attempt += 1) {
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    const explained = await fetch(
+      `http://127.0.0.1:${process.env.APIPROFILER_PORT}/_profiler/api/profiles/${tokens['/users']}/queries/${id}/explain`,
+      { method: 'POST' },
+    );
+    const body = await explained.json();
+    if (explained.status === 200) plan = body.plan;
+    else if (explained.status !== 404) throw new Error(body.error);
+  }
+  plans.push(plan);
+}
+const [{ count }] = await sql`SELECT count(*)::int AS count FROM users`;
 await sql`DROP TABLE users`;
 await sql.end();
 server.close();
+console.log(JSON.stringify({ plans, count }));
 console.log(JSON.stringify(tokens));

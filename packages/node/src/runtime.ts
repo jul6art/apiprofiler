@@ -29,6 +29,7 @@ import { resolveOptions } from './options.ts';
 import { explainPlan } from './otel/explain.ts';
 import { hasMysqlPool, queryMysql } from './otel/mysql-pool.ts';
 import { hasPgPool, queryPostgres } from './otel/pg-explain.ts';
+import { hasPostgresJs, queryPostgresJs } from './otel/postgres-js.ts';
 import { hasSqliteDatabase, querySqlite } from './otel/sqlite.ts';
 import { watchProcess } from './process.ts';
 import { Redirects } from './redirects.ts';
@@ -369,9 +370,14 @@ function readProjectName(root: string): string | undefined {
   }
 }
 
-/** The database the application uses, for the migrations panel: a pg pool, a mysql2 one, SQLite. */
+/**
+ * The database the application uses, for the migrations panel: a pg pool, a postgres.js
+ * connection, a mysql2 pool, SQLite.
+ */
 function migrationDatabase(): MigrationDatabase | undefined {
   if (hasPgPool()) return { dialect: 'postgresql', query: queryPostgres };
+  if (hasPostgresJs())
+    return { dialect: 'postgresql', query: (statement) => queryPostgresJs(statement) };
   if (hasMysqlPool()) return { dialect: 'mysql', query: queryMysql };
   if (hasSqliteDatabase()) return { dialect: 'sqlite', query: querySqlite };
   return undefined;

@@ -44,14 +44,22 @@ afterAll(async () => {
   await rm(directory, { recursive: true, force: true });
 });
 
-/** Runs the fixture under the preload; returns its profiles by path. */
-async function run(app: string): Promise<Record<string, Profile>> {
+interface Explained {
+  readonly plans: readonly (string | undefined)[];
+  /** The rows of the table after the plans: EXPLAIN runs nothing. */
+  readonly count: number;
+}
+
+/** Runs the fixture under the preload; returns its profiles by path, and the plans it asked. */
+async function run(app: string, port: number): Promise<[Record<string, Profile>, Explained]> {
   const profiles = join(directory, 'profiles');
   const child = spawn(process.execPath, ['--import', REGISTER, app], {
     env: {
       ...process.env,
       APIPROFILER_DIR: profiles,
       APIPROFILER_TEST_POSTGRES: url,
+      APIPROFILER_PORT: String(port),
+      APIPROFILER_MCP_ACTIONS: '1',
       NODE_ENV: 'development',
     },
   });
@@ -65,7 +73,9 @@ async function run(app: string): Promise<Record<string, Profile>> {
   });
   const code = await new Promise<number | null>((resolve) => child.on('close', resolve));
   if (code !== 0) throw new Error(`The fixture failed (${code}):\n${stderr}`);
-  const tokens = JSON.parse(stdout.trim().split('\n').at(-1) ?? '{}') as Record<string, string>;
+  const lines = stdout.trim().split('\n');
+  const tokens = JSON.parse(lines.at(-1) ?? '{}') as Record<string, string>;
+  const explained = JSON.parse(lines.at(-2) ?? '{}') as Explained;
   const storage = new FileStorage({ directory: profiles });
   const found: Record<string, Profile> = {};
   for (const [path, token] of Object.entries(tokens)) {
@@ -73,7 +83,7 @@ async function run(app: string): Promise<Record<string, Profile>> {
     if (profile === undefined) throw new Error(`No profile for ${path}:\n${stderr}`);
     found[path] = profile;
   }
-  return found;
+  return [found, explained];
 }
 
 function queries(profile: Profile | undefined): DbCollector['queries'] {
@@ -82,9 +92,10 @@ function queries(profile: Profile | undefined): DbCollector['queries'] {
 }
 
 describe.each([
-  ['4', async () => APP],
+  ['4', 7436, async () => APP],
   [
     '3',
+    7437,
     async () => {
       // Version 3 under its own name, in a project of its own.
       const project = join(directory, 'v3');
@@ -94,11 +105,12 @@ describe.each([
       return join(project, 'app.mjs');
     },
   ],
-])('postgres.js %s, under the preload', (_version, app) => {
+])('postgres.js %s, under the preload', (_version, port, app) => {
   let profiles: Record<string, Profile>;
+  let explained: Explained;
 
   beforeAll(async () => {
-    profiles = await run(await app());
+    [profiles, explained] = await run(await app(), port);
   }, 60_000);
 
   it('lists its queries with their parameters, rows, errors and the line that built them', () => {
@@ -123,6 +135,14 @@ describe.each([
       lineOf('sql.unsafe'),
       lineOf('FROM missing'),
     ]);
+  });
+
+  it("explains its queries through the application's sql, without running them", () => {
+    const [insert, select] = explained.plans;
+    expect(insert).toMatch(/Insert on users/);
+    expect(select).toMatch(/users/);
+    // The fixture inserted one row; EXPLAIN added none.
+    expect(explained.count).toBe(1);
   });
 
   it('finds the N+1 of a loop over postgres.js', () => {

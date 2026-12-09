@@ -57,26 +57,34 @@ export class PgPoolInstrumentation extends InstrumentationBase<InstrumentationCo
   }
 }
 
+/** Runs a statement with its values in a read-only transaction, rolled back. */
+export type PostgresRun = (
+  statement: string,
+  params: readonly unknown[],
+) => Promise<readonly Record<string, unknown>[]>;
+
 /**
  * The plan of a PostgreSQL query, with `EXPLAIN` and without running it, on a client of the
- * application's pool. One statement only: no `;` but a final one. EXPLAIN without ANALYZE runs
- * nothing; it is still asked in a read-only transaction, rolled back, so that nothing it plans can
- * write.
+ * application's pool, or through the given connection (postgres.js'). One statement only: no `;`
+ * but a final one. EXPLAIN without ANALYZE runs nothing; it is still asked in a read-only
+ * transaction, rolled back, so that nothing it plans can write.
  */
 export async function explainPostgres(
   system: string,
   statement: string,
   params: readonly unknown[],
+  run: PostgresRun = (text, values) =>
+    readOnly(
+      text,
+      values,
+      'No pg pool or postgres.js connection was used yet: EXPLAIN needs the application to query PostgreSQL, under the preload.',
+    ),
 ): Promise<string> {
   if (system !== 'postgresql')
     throw new Error(`Only PostgreSQL queries are explained, not ${system} ones.`);
   const single = statement.trim().replace(/;\s*$/, '');
   if (single.includes(';')) throw new Error('The statement holds more than one statement.');
-  const rows = await readOnly(
-    `EXPLAIN ${single}`,
-    params,
-    'No pg pool was used yet: EXPLAIN needs the application to query through a pg.Pool, under the preload.',
-  );
+  const rows = await run(`EXPLAIN ${single}`, params);
   return rows.map((row) => String(row['QUERY PLAN'])).join('\n');
 }
 

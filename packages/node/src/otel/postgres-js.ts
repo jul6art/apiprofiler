@@ -34,6 +34,48 @@ const VERSIONS = ['>=3.0.0 <5'];
 /** Where the application built each query: it runs later, after an await, out of its stack. */
 const origins = new WeakMap<object, CodeLocation>();
 
+/** The parts of postgres.js' `sql` that the profiler uses, in versions 3 and 4. */
+interface Sql {
+  begin(mode: string, scope: (transaction: Sql) => Promise<unknown>): Promise<unknown>;
+  unsafe(statement: string, params?: readonly unknown[]): Promise<Record<string, unknown>[]>;
+}
+/** The `sql` the application made last, for EXPLAIN and the migrations panel. */
+let latestSql: WeakRef<Sql> | undefined;
+
+/** Thrown to leave a transaction rolled back, with what it read. */
+class RolledBack {
+  readonly rows: readonly Record<string, unknown>[];
+  constructor(rows: readonly Record<string, unknown>[]) {
+    this.rows = rows;
+  }
+}
+
+/** The application made a postgres.js `sql`: the profiler can read its database. */
+export function hasPostgresJs(): boolean {
+  return latestSql?.deref() !== undefined;
+}
+
+/**
+ * A statement run with its values in a read-only transaction of the application's `sql`, on one
+ * of its connections, and rolled back.
+ */
+export async function queryPostgresJs(
+  statement: string,
+  params: readonly unknown[] = [],
+): Promise<readonly Record<string, unknown>[]> {
+  const sql = latestSql?.deref();
+  if (sql === undefined) throw new Error('No postgres.js connection was used yet.');
+  try {
+    await sql.begin('read only', async (transaction) => {
+      throw new RolledBack([...(await transaction.unsafe(statement, params))]);
+    });
+  } catch (outcome) {
+    if (outcome instanceof RolledBack) return outcome.rows;
+    throw outcome;
+  }
+  return [];
+}
+
 /**
  * Records the queries of postgres.js (`sql\`…\``, which Drizzle uses) in the database panel.
  * Version 3 publishes nothing, version 4 only on channels that do not know where the application
@@ -75,6 +117,8 @@ function watchFactory(moduleExports: unknown): unknown {
       apply(target, self, args): unknown {
         const sql: unknown = Reflect.apply(target, self, args);
         try {
+          if (typeof (sql as Partial<Sql> | undefined)?.begin === 'function')
+            latestSql = new WeakRef(sql as Sql);
           const unsafe = (sql as { unsafe?: unknown } | undefined)?.unsafe;
           if (typeof unsafe === 'function') {
             const probe: unknown = unsafe('');
