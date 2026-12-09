@@ -64,6 +64,25 @@ describe('cpuProfileOf', () => {
     expect(cpu.truncated).toBe(true);
   });
 
+  it('takes a function named after a method of Object for a function', () => {
+    const cpu = cpuProfileOf(
+      {
+        nodes: [
+          { id: 1, callFrame: frame('(root)'), children: [2] },
+          { id: 2, callFrame: frame('toString', 'file:///app/src/money.js', 4) },
+        ],
+        startTime: 0,
+        endTime: 1000,
+        samples: [2],
+        timeDeltas: [0],
+      },
+      { intervalUs: 100, describe: describeUrl },
+    );
+    expect(cpu.nodes[1]).toMatchObject({ name: 'toString', category: 'app' });
+    // The profile is written as data: nothing in it may be a function.
+    expect(structuredClone(cpu)).toEqual(cpu);
+  });
+
   it('says how many other requests ran while it sampled', () => {
     expect(
       cpuProfileOf(profile, { intervalUs: 100, describe: describeUrl, concurrent: 2 }).concurrent,

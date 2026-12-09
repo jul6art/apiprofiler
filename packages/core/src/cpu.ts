@@ -32,11 +32,12 @@ export interface CpuProfileOptions {
   readonly concurrent?: number;
 }
 
-const SPECIAL: Readonly<Record<string, CpuCategory>> = {
-  '(program)': 'program',
-  '(idle)': 'idle',
-  '(garbage collector)': 'gc',
-};
+/** V8's own nodes, by name. A map: a function may be called `toString`. */
+const SPECIAL: ReadonlyMap<string, CpuCategory> = new Map([
+  ['(program)', 'program'],
+  ['(idle)', 'idle'],
+  ['(garbage collector)', 'gc'],
+]);
 
 /**
  * The call tree of a V8 CPU profile, with the time of each node: its own (the samples that hit
@@ -157,7 +158,7 @@ function describeNode(
   totalMs: number,
   options: CpuProfileOptions,
 ): CpuNode {
-  const special = SPECIAL[frame.functionName];
+  const special = SPECIAL.get(frame.functionName);
   const where =
     special !== undefined || frame.url === ''
       ? { category: special ?? (parent === -1 ? 'program' : 'node') }
