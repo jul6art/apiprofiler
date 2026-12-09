@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { FileStorage } from '@apiprofiler/core';
 import { describe, expect, it } from 'vitest';
-import { nodeOptions } from '../src/dev.ts';
+import { nodeOptions, runtimeArgs } from '../src/dev.ts';
 
 const BIN = fileURLToPath(new URL('../bin/apiprofiler.js', import.meta.url));
 
@@ -47,6 +47,37 @@ describe('apiprofiler dev', () => {
     expect(result.stdout).toBe('true');
     expect(result.code).toBe(3);
   }, 30_000);
+});
+
+describe('apiprofiler dev under Bun and Deno', () => {
+  it('gives the preload to their own flag, since they read no NODE_OPTIONS', () => {
+    expect(runtimeArgs('bun', ['src/server.ts'], '/r.js')).toEqual([
+      '--preload',
+      '/r.js',
+      'src/server.ts',
+    ]);
+    expect(runtimeArgs('/usr/local/bin/bun', ['--watch', 'run', 'a.ts'], '/r.js')).toEqual([
+      '--preload',
+      '/r.js',
+      '--watch',
+      'run',
+      'a.ts',
+    ]);
+    expect(runtimeArgs('deno', ['run', '-A', 'main.ts'], '/r.js')).toEqual([
+      'run',
+      '--preload',
+      '/r.js',
+      '-A',
+      'main.ts',
+    ]);
+    expect(runtimeArgs('deno', ['task', 'dev'], '/r.js')).toEqual(['task', 'dev']);
+    expect(runtimeArgs('node', ['server.js'], '/r.js')).toEqual(['server.js']);
+    expect(runtimeArgs('bun', ['--preload', 'x.js', 'a.ts'], '/r.js')).toEqual([
+      '--preload',
+      'x.js',
+      'a.ts',
+    ]);
+  });
 });
 
 describe('apiprofiler run', () => {

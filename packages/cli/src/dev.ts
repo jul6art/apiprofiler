@@ -1,10 +1,31 @@
 import { spawn } from 'node:child_process';
+import { basename } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 /** The Node options that load the profiler before the application. */
 export function preloadOptions(
   register: string = import.meta.resolve('@apiprofiler/node/register'),
 ): string[] {
   return [`--import=${register}`, '--enable-source-maps'];
+}
+
+/**
+ * The arguments of a Bun or Deno command with the preload added: they read no NODE_OPTIONS.
+ * `bun app.ts`, `bun run app.ts`, `bun --watch app.ts` get `--preload`; `deno run` and `deno
+ * serve` get it after their subcommand. Any other command is left as it is.
+ */
+export function runtimeArgs(
+  file: string,
+  args: readonly string[],
+  register: string = fileURLToPath(import.meta.resolve('@apiprofiler/node/register')),
+): string[] {
+  const name = basename(file).replace(/\.exe$/i, '');
+  if (args.includes('--preload')) return [...args];
+  if (name === 'bun') return ['--preload', register, ...args];
+  const [subcommand, ...rest] = args;
+  if (name === 'deno' && (subcommand === 'run' || subcommand === 'serve'))
+    return [subcommand, '--preload', register, ...rest];
+  return [...args];
 }
 
 /** NODE_OPTIONS with the preload added once, keeping what was there. */
@@ -33,7 +54,7 @@ export function dev(
     );
     return Promise.resolve(2);
   }
-  const child = spawn(file, args, {
+  const child = spawn(file, runtimeArgs(file, args), {
     stdio: 'inherit',
     env: { ...env, NODE_OPTIONS: nodeOptions(env['NODE_OPTIONS']) },
     shell: process.platform === 'win32',
