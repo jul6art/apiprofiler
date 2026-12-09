@@ -41,6 +41,7 @@ import type { Runtime } from '../runtime.ts';
 import { useProcessor, warnOnForeignProvider } from './attach.ts';
 import { BullmqInstrumentation } from './bullmq.ts';
 import { CacheManagerInstrumentation } from './cache-manager.ts';
+import { patchEagerly } from './eager.ts';
 import { I18nextInstrumentation } from './i18next.ts';
 import { ProfileLogProcessor } from './logs.ts';
 import { MysqlPoolInstrumentation } from './mysql-pool.ts';
@@ -63,8 +64,9 @@ import { XStateInstrumentation } from './xstate.ts';
 /**
  * Registers the tracer provider, the context manager, the propagator and the instrumentations.
  * Returns `false`, and changes nothing, when the application already registered a provider.
+ * `eager`: the runtime has no module hooks (Bun, Deno), the libraries are patched now.
  */
-export function installBridge(runtime: Runtime): boolean {
+export function installBridge(runtime: Runtime, eager = false): boolean {
   const processor = new ProfileSpanProcessor(runtime);
   const provider = new TracerProvider({ spanProcessors: [processor] });
 
@@ -88,6 +90,8 @@ export function installBridge(runtime: Runtime): boolean {
   const installed = instrumentations(runtime);
   registerInstrumentations({ tracerProvider: provider, instrumentations: installed });
   warnOnEarlyLoads(runtime, installed);
+  // Bun and Deno: no module hooks; the observed libraries are loaded and patched now.
+  if (eager) patchEagerly(runtime, installed, definitionsOf);
   return true;
 }
 

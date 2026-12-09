@@ -193,8 +193,13 @@ rendered from a template and an e-mail.
 | `@apiprofiler/create`                                  | `npm init @apiprofiler`                                                     | built  |
 | `@apiprofiler/vite`                                    | Toolbar for frontends served by Vite                                        | built  |
 
-Under Bun and Deno, Hono, Express and Fastify are profiled (requests, logs, errors), without the
-preload: no database or outgoing call there yet.
+Under Bun and Deno, Hono, Express and Fastify are profiled (requests, logs, errors) by their
+adapter alone. With the preload, `apiprofiler dev -- bun src/server.ts` (or `-- deno run -A …`),
+which gives it to their own `--preload`: these runtimes have no module hooks, so the preload loads
+the libraries it observes that the project depends on and patches them ahead of the application,
+opens the profile of each `node:http` request, and records `fetch`'s calls itself. Tested there
+with pg and `fetch`; under Bun, a query sent through a pool has no line (its AsyncLocalStorage does
+not follow pg's callbacks).
 
 **The profile is a documented format**: its JSON schema ships with `@apiprofiler/core`
 (`@apiprofiler/core/profile.schema.json`), versioned with `schemaVersion`, for the tools that read

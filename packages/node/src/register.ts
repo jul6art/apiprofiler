@@ -9,8 +9,10 @@ import {
   register as registerSyncHooks,
   supportsSyncHooks,
 } from 'import-in-the-middle/register-hooks.mjs';
+import { watchFetchCalls } from './fetch-calls.ts';
 import { attachBridge, otelMode } from './otel/attach.ts';
 import { installBridge } from './otel/bridge.ts';
+import { lacksModuleHooks } from './otel/eager.ts';
 import { start } from './runtime.ts';
 
 const runtime = start();
@@ -25,7 +27,13 @@ if (runtime !== undefined) {
       // The application brings its SDK and its instrumentations: join them, add none.
       attachBridge(runtime);
     } else if (mode === 'own') {
-      if (supportsSyncHooks()) {
+      if (lacksModuleHooks()) {
+        // Bun and Deno: no hook for the modules the application loads, and Bun says it has
+        // module.registerHooks, which it has not.
+        installBridge(runtime, true);
+        // Their fetch is their own: undici's instrumentation sees none of its calls.
+        if (!runtime.options.disabledCollectors.includes('httpClient')) watchFetchCalls(runtime);
+      } else if (supportsSyncHooks()) {
         // In-thread hooks (module.registerHooks): Node 26 deprecates module.register().
         registerSyncHooks();
         installBridge(runtime);

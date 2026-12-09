@@ -33,6 +33,10 @@ export function isApplicationFile(file: string): boolean {
     file !== '' &&
     !file.startsWith('node:') &&
     !file.startsWith('internal/') &&
+    // Bun's own modules, and Deno's.
+    !file.startsWith('internal:') &&
+    !file.startsWith('bun:') &&
+    !file.startsWith('ext:') &&
     !file.includes('/node_modules/') &&
     !file.includes('\\node_modules\\') &&
     file !== 'native' &&
