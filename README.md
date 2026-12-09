@@ -21,6 +21,13 @@ Every request, command or job produces one profile, identified by a token: reque
 timeline, SQL, outgoing HTTP, logs, exceptions, configuration. Developers read it in a toolbar and a web
 UI; coding agents read the same profiles through an MCP server.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset=".github/assets/profile-dark.png">
+  <img src=".github/assets/profile.png" alt="The profile of one request of the demo in the apiprofiler UI: the band with its status, time, query, log, e-mail and memory, an alert for a missing translation, the timeline of its middlewares, handler and SQL query, and its fifteen panels: request and response, performance, exception, logs, database, HTTP client, e-mails, workflow, translation, serializer, events, debug, security, routing and configuration.">
+</picture>
+
+<p align="center"><sub>One request of the demo (<code>npm run demo</code>): fifteen panels, from its SQL to the e-mail it sent and the translation it missed.</sub></p>
+
 ## Status
 
 **1.2.0 on npm.** 1.2 adds SQL and outgoing calls under Bun and Deno, a SQLite storage, Oracle,
