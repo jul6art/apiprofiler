@@ -151,7 +151,7 @@ describe('EXPLAIN QUERY PLAN', () => {
 
   it('refuses a database it cannot read', async () => {
     await expect(explainPlan({ system: 'mongodb', statement: 'find', params: [] })).rejects.toThrow(
-      /Only PostgreSQL and SQLite/,
+      /Only PostgreSQL, MySQL and SQLite/,
     );
   });
 });

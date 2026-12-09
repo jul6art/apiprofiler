@@ -150,9 +150,9 @@ rendered from a template and an e-mail.
   `compare_profiles` prove the effect of a change. Two action tools, off by default, come with the
   `mcp: { actions: true }` option (or `APIPROFILER_MCP_ACTIONS=1`): `replay_request` sends a
   recorded request again, without its cookies and authorization, and `explain_query` asks
-  for a query's plan without running it (PostgreSQL through the application's `pg.Pool`, SQLite
-  with EXPLAIN QUERY PLAN on the application's database); the
-  database panel then has an Explain button too, and the request panel a Replay button, which
+  for a query's plan without running it (PostgreSQL and MySQL through the application's `pg` or
+  `mysql2` pool, SQLite with EXPLAIN QUERY PLAN on the application's database); the database
+  panel then has an Explain button too, and the request panel a Replay button, which
   links to the new profile and to the comparison of the two.
 - **Already on OpenTelemetry?** When the project depends on an OpenTelemetry SDK (or Sentry, built
   on one), the profiler joins the application's tracer provider instead of registering its own: the

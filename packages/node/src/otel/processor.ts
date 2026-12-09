@@ -25,6 +25,7 @@ import {
   parentSpanId,
   RESENT_ATTRIBUTE,
   scopeName,
+  takePendingQuery,
   text,
 } from './spans.ts';
 
@@ -46,6 +47,8 @@ interface Entry {
   readonly parentId?: string;
   /** A query of the database panel. */
   readonly query?: boolean;
+  /** The values of the query, from the call to its pool, when its span does not have them. */
+  readonly params?: readonly unknown[];
   /**
    * A query span runs inside this one: an ORM's span over its driver's (Knex, Prisma on a driver
    * adapter). The same query is seen twice: the panel keeps the driver's, with its parameters.
@@ -95,7 +98,7 @@ export class ProfileSpanProcessor implements SpanProcessor {
     return names;
   }
 
-  onStart(span: Span, _parentContext: Context): void {
+  onStart(span: Span, parentContext: Context): void {
     const started = performance.now();
     try {
       const spanId = span.spanContext().spanId;
@@ -103,9 +106,10 @@ export class ProfileSpanProcessor implements SpanProcessor {
       if (profile === undefined) return;
       const parentId = parentSpanId(span);
       const query = profile.profile !== null && categoryOf(span) === 'db' && !isConnection(span);
+      const pending = query ? takePendingQuery(parentContext) : undefined;
       let origin =
         profile.profile !== null && dbSystem(span.attributes) !== undefined
-          ? (originOf(span.attributes) ?? callSite(this.#runtime, this.onStart))
+          ? (originOf(span.attributes) ?? pending?.origin ?? callSite(this.#runtime, this.onStart))
           : undefined;
       if (query) {
         const outer = this.#outerQuery(parentId);
@@ -134,6 +138,7 @@ export class ProfileSpanProcessor implements SpanProcessor {
         ...(profile.owns ? { owns: true } : {}),
         ...(parentId === undefined ? {} : { parentId }),
         ...(query ? { query: true } : {}),
+        ...(pending?.params === undefined ? {} : { params: pending.params }),
         ...(broker === undefined ? {} : { broker }),
         ...(brokerTraffic ? { brokerTraffic: true } : {}),
         ...originEntry(origin),
@@ -266,7 +271,10 @@ export class ProfileSpanProcessor implements SpanProcessor {
 
     if (category === 'db' && entry.query === true && entry.wrapsQuery !== true) {
       const statement = text(attributes, 'db.query.text', 'db.statement') ?? span.name;
-      const values = attributes['db.postgresql.values'] ?? jsonArray(attributes[PARAMS_ATTRIBUTE]);
+      const values =
+        attributes['db.postgresql.values'] ??
+        jsonArray(attributes[PARAMS_ATTRIBUTE]) ??
+        entry.params;
       const operation = text(attributes, 'db.operation.name', 'db.operation');
       const database = text(attributes, 'db.namespace', 'db.name');
       const rows = number(attributes, 'db.response.returned_rows');

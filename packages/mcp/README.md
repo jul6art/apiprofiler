@@ -19,7 +19,7 @@ Tools, all read only: `list_profiles`, `get_profile`, `get_panel`, `get_timeline
 Two action tools come only when they are enabled (`mcp: { actions: true }` in the profiler's
 options, `APIPROFILER_MCP_ACTIONS=1`, or `apiprofiler mcp --actions`): `replay_request` sends a
 recorded request again to the local application, without its cookies and authorization, and
-`explain_query`, over HTTP only, asks PostgreSQL or SQLite for a recorded query's plan without
-running it.
+`explain_query`, over HTTP only, asks PostgreSQL, MySQL or SQLite for a recorded query's plan
+without running it.
 
 Setup, panels and options: the [apiprofiler README](https://github.com/jul6art/apiprofiler#readme).

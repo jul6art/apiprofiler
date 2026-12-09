@@ -1,5 +1,6 @@
 import type { CodeLocation, SpanCategory, SpanKind } from '@apiprofiler/core';
-import type { Attributes, HrTime } from '@opentelemetry/api';
+import type { Attributes, Context, HrTime } from '@opentelemetry/api';
+import { createContextKey } from '@opentelemetry/api';
 import type { ReadableSpan } from '@opentelemetry/sdk-trace';
 import { CATEGORY_ATTRIBUTE } from '../api.ts';
 
@@ -41,6 +42,31 @@ export function originOf(attributes: Attributes): CodeLocation | undefined {
     ...(column === undefined ? {} : { column }),
     ...(name === undefined ? {} : { function: name }),
   };
+}
+
+/**
+ * Where the application called a pool, and with which values, for the query the pool runs later
+ * on a connection it waits for: the span of that query starts outside the application's stack.
+ * Taken by the first query span started under it.
+ */
+export interface PendingQuery {
+  readonly origin?: CodeLocation;
+  readonly params?: readonly unknown[];
+  taken?: boolean;
+}
+
+const PENDING_QUERY = createContextKey('apiprofiler.pending-query');
+
+export function withPendingQuery(parent: Context, pending: PendingQuery): Context {
+  return parent.setValue(PENDING_QUERY, pending);
+}
+
+/** The pending query of a context, once: the next query span of the context does not take it. */
+export function takePendingQuery(parent: Context): PendingQuery | undefined {
+  const pending = parent.getValue(PENDING_QUERY) as PendingQuery | undefined;
+  if (pending === undefined || pending.taken === true) return undefined;
+  pending.taken = true;
+  return pending;
 }
 
 /** On the read of a cache key: whether it was found. */

@@ -21,8 +21,8 @@ jobs:
       matrix:
         # 22.15.0 is the floor (engines, @fastify/otel); 24 and 26 are the newer lines.
         node: ["22.15.0", "24", "26"]
-    # The BullMQ tests need a Redis server, the Mongoose ones a MongoDB server; without the
-    # variables, they are skipped.
+    # The BullMQ tests need a Redis server, the Mongoose ones a MongoDB server, the MySQL ones a
+    # MySQL server; without the variables, they are skipped.
     services:
       redis:
         image: redis:7-alpine
@@ -35,9 +35,19 @@ jobs:
         options: >-
           --health-cmd "mongosh --quiet --eval 'db.runCommand({ ping: 1 })'" --health-interval 2s
           --health-timeout 5s --health-retries 30
+      mysql:
+        image: mysql:8.4
+        ports: ["3306:3306"]
+        env:
+          MYSQL_ALLOW_EMPTY_PASSWORD: "yes"
+          MYSQL_DATABASE: apiprofiler
+        options: >-
+          --health-cmd "mysqladmin ping -h 127.0.0.1" --health-interval 2s --health-timeout 5s
+          --health-retries 60
     env:
       APIPROFILER_TEST_REDIS: redis://127.0.0.1:6379
       APIPROFILER_TEST_MONGODB: mongodb://127.0.0.1:27017
+      APIPROFILER_TEST_MYSQL: mysql://root@127.0.0.1:3306/apiprofiler
     steps:
       - uses: actions/checkout@v7
         with:

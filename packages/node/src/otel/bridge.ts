@@ -37,6 +37,7 @@ import { BullmqInstrumentation } from './bullmq.ts';
 import { CacheManagerInstrumentation } from './cache-manager.ts';
 import { I18nextInstrumentation } from './i18next.ts';
 import { ProfileLogProcessor } from './logs.ts';
+import { MysqlPoolInstrumentation } from './mysql-pool.ts';
 import { NodemailerInstrumentation } from './nodemailer.ts';
 import { PassportInstrumentation } from './passport.ts';
 import { PgPoolInstrumentation } from './pg-explain.ts';
@@ -119,7 +120,13 @@ function instrumentations(runtime: Runtime): Instrumentation[] {
     ...unless('db', () => [
       new PgInstrumentation({ enhancedDatabaseReporting: true }),
       new PgPoolInstrumentation(),
-      new MySQL2Instrumentation(),
+      new MySQL2Instrumentation({
+        responseHook: (span, { queryResults }) => {
+          if (Array.isArray(queryResults))
+            span.setAttribute('db.response.returned_rows', queryResults.length);
+        },
+      }),
+      new MysqlPoolInstrumentation(),
       new MongoDBInstrumentation(),
       new OracleInstrumentation(),
       new SqliteInstrumentation(),

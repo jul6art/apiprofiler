@@ -1056,7 +1056,7 @@ function dbPanel(profile: Profile, db: DbCollector, canExplain: boolean): Child 
 }
 
 /** The databases the explain route reads: the node package's EXPLAINED_SYSTEMS. */
-const EXPLAINED = new Set(['postgresql', 'sqlite']);
+const EXPLAINED = new Set(['postgresql', 'mysql', 'sqlite']);
 
 function queryRow(token: string, row: QueryRow, canExplain: boolean): HTMLElement {
   const [first] = row.queries;

@@ -82,7 +82,7 @@ export interface ProfilerOptions {
   readonly mcp?: {
     /**
      * Offer the MCP action tools, off by default: replay_request sends a recorded request again,
-     * explain_query asks PostgreSQL for a query's plan. APIPROFILER_MCP_ACTIONS=1 turns them on.
+     * explain_query asks the database for a query's plan. APIPROFILER_MCP_ACTIONS=1 turns them on.
      */
     readonly actions?: boolean;
   };
