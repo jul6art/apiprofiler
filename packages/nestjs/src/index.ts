@@ -353,8 +353,17 @@ const NEST_LEVELS: Readonly<Record<string, LogLevel>> = {
 function watchLogger(): void {
   const prototype = ConsoleLogger.prototype as unknown as Record<PropertyKey, unknown>;
   const printMessages = prototype['printMessages'];
+  const printStackTrace = prototype['printStackTrace'];
   if (prototype[WATCHED_LOGGER] === true || typeof printMessages !== 'function') return;
   Object.defineProperty(prototype, WATCHED_LOGGER, { value: true });
+  // An error's line waits for its stack: Nest 11 hands it to printMessages, Nest 10 prints it
+  // right after, with printStackTrace.
+  let waiting: { readonly record: (stack: unknown) => void } | undefined;
+  const flush = (stack?: unknown): void => {
+    const pending = waiting;
+    waiting = undefined;
+    pending?.record(stack);
+  };
   prototype['printMessages'] = function printMessages$(
     this: ConsoleLogger,
     messages: unknown,
@@ -362,7 +371,17 @@ function watchLogger(): void {
     level?: unknown,
     ...rest: unknown[]
   ): unknown {
-    recordLog(messages, context, level, rest[1]);
+    flush();
+    const stack = rest[1];
+    if ((level === 'error' || level === 'fatal') && stack === undefined) {
+      const pending = { record: (later: unknown) => recordLog(messages, context, level, later) };
+      waiting = pending;
+      queueMicrotask(() => {
+        if (waiting === pending) flush();
+      });
+    } else {
+      recordLog(messages, context, level, stack);
+    }
     return (printMessages as (...all: unknown[]) => unknown).call(
       this,
       messages,
@@ -371,6 +390,15 @@ function watchLogger(): void {
       ...rest,
     );
   };
+  if (typeof printStackTrace === 'function')
+    prototype['printStackTrace'] = function printStackTrace$(
+      this: ConsoleLogger,
+      stack: unknown,
+      ...rest: unknown[]
+    ): unknown {
+      flush(stack);
+      return (printStackTrace as (...all: unknown[]) => unknown).call(this, stack, ...rest);
+    };
 }
 
 /** One entry per call: `[Context] message`, as Nest prints it, with the stack of an error. */

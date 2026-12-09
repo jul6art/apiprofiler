@@ -359,10 +359,11 @@ describe("nestjs's Logger", () => {
       imports: [ProfilerModule.forRoot({ storage, port: 0 })],
       controllers: [UsersController],
     })(LoggingModule);
-    // Its own logger: `logger: false` in the other tests turned Nest's global one off.
-    const app = await NestFactory.create<NestExpressApplication>(LoggingModule, {
-      logger: new ConsoleLogger({ logLevels: ['log', 'warn', 'error'] }),
-    });
+    // Its own logger: `logger: false` in the other tests turned Nest's global one off. Its
+    // levels set apart: NestJS 10's constructor takes no options first.
+    const logger = new ConsoleLogger();
+    logger.setLogLevels(['log', 'warn', 'error']);
+    const app = await NestFactory.create<NestExpressApplication>(LoggingModule, { logger });
     await app.listen(0, '127.0.0.1');
     url = `http://localhost:${(app.getHttpServer().address() as AddressInfo).port}`;
     close = async () => {
