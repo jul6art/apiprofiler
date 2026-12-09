@@ -63,6 +63,8 @@ export function renderProfileFile(root: HTMLElement, profile: Profile): void {
   view(root, profile, [], true);
 }
 
+let onHashChange: (() => void) | undefined;
+
 function view(
   root: HTMLElement,
   profile: Profile,
@@ -203,6 +205,13 @@ function view(
 
   const requested = panels.find((panel) => `#${panel.id}` === location.hash);
   select(requested ?? panels.find((panel) => !panel.empty) ?? (panels[0] as Panel));
+  // A panel's hash typed in the address bar, the page already open.
+  if (onHashChange !== undefined) window.removeEventListener('hashchange', onHashChange);
+  onHashChange = () => {
+    const panel = byId(location.hash.slice(1));
+    if (panel !== undefined) select(panel);
+  };
+  window.addEventListener('hashchange', onHashChange);
   installShortcuts({
     panel: (index) => {
       const panel = panels[index];
