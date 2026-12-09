@@ -101,7 +101,7 @@ const EXTENSIONS = ['.ts', '.mts', '.cts', '.js', '.mjs', '.cjs'];
 export function candidateFiles(manifest: Manifest): string[] {
   const candidates: string[] = [];
   const scripts = manifest.scripts ?? {};
-  for (const script of [scripts['dev'], scripts['start']]) {
+  for (const script of [scripts['dev'], scripts['start:dev'], scripts['start']]) {
     for (const match of script?.matchAll(/([\w./-]+\.(?:[cm]?[jt]s))\b/g) ?? [])
       candidates.push((match[1] ?? '').replace(/^\.\//, ''));
   }
@@ -242,7 +242,9 @@ function addToNestModule(source: string): string | undefined {
   let edited: string;
   if (imports !== null && decorator.index + imports.index < objectEnd) {
     const at = decorator.index + imports.index + imports[0].length;
-    edited = `${source.slice(0, at)}ProfilerModule.forRoot(), ${source.slice(at)}`;
+    // `imports: []`, as `nest new` writes it, gets no trailing comma.
+    const empty = /^\s*\]/.test(source.slice(at));
+    edited = `${source.slice(0, at)}ProfilerModule.forRoot()${empty ? '' : ', '}${source.slice(empty ? source.indexOf(']', at) : at)}`;
   } else {
     const at = decorator.index + decorator[0].length;
     edited = `${source.slice(0, at)}\n  imports: [ProfilerModule.forRoot()],${source.slice(at)}`;
@@ -308,8 +310,8 @@ function manualLine(framework: Framework): string {
 /** The dev script prefixed with `apiprofiler dev --`; null when it already is. */
 function scriptChange(project: Project): FileChange | null | undefined {
   const scripts = project.manifest.scripts ?? {};
-  const name =
-    scripts['dev'] !== undefined ? 'dev' : scripts['start'] !== undefined ? 'start' : undefined;
+  // `start:dev` is NestJS's: `nest start --watch`.
+  const name = ['dev', 'start:dev', 'start'].find((script) => scripts[script] !== undefined);
   if (name === undefined) return undefined;
   const current = scripts[name] as string;
   if (/\bapiprofiler\s+dev\b/.test(current)) return null;

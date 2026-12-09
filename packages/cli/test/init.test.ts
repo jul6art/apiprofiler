@@ -121,6 +121,39 @@ describe('apiprofiler init', () => {
     );
   });
 
+  it('sets up a project as `nest new` makes it: imports: [] and start:dev', () => {
+    const plan = planInit(
+      project({
+        dependencies: { '@nestjs/core': '^11', '@nestjs/common': '^11' },
+        scripts: {
+          build: 'nest build',
+          start: 'nest start',
+          'start:dev': 'nest start --watch',
+          'start:prod': 'node dist/main',
+        },
+      }),
+      files({
+        'src/app.module.ts': [
+          "import { Module } from '@nestjs/common';",
+          "import { AppController } from './app.controller';",
+          '',
+          '@Module({',
+          '  imports: [],',
+          '  controllers: [AppController],',
+          '})',
+          'export class AppModule {}',
+        ].join('\n'),
+      }),
+    );
+    expect(changed(plan, 'src/app.module.ts')).toContain(
+      '@Module({\n  imports: [ProfilerModule.forRoot()],\n  controllers: [AppController],',
+    );
+    expect(JSON.parse(changed(plan, 'package.json') ?? '{}').scripts).toMatchObject({
+      'start:dev': 'nest start --watch',
+      dev: 'apiprofiler dev -- nest start --watch',
+    });
+  });
+
   it('adds an imports list to a NestJS module that has none', () => {
     const plan = planInit(
       project({ dependencies: { '@nestjs/core': '^11' } }),
