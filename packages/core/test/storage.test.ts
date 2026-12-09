@@ -179,7 +179,8 @@ describe('FileStorage', () => {
   });
 
   it('stores two files per profile and keeps no temporary file', async () => {
-    const storage = new FileStorage({ directory });
+    // The profiles are dated BASE_TIME: on the real clock, the retention would drop them.
+    const storage = new FileStorage({ directory, now: () => BASE_TIME });
     const [profile] = makeProfiles(1) as [Profile];
     await storage.write(profile);
     expect((await readdir(directory)).sort()).toEqual([
@@ -205,14 +206,16 @@ describe('FileStorage', () => {
   });
 
   it('writes synchronously', async () => {
-    const storage = new FileStorage({ directory });
+    // The profiles are dated BASE_TIME: on the real clock, the retention would drop them.
+    const storage = new FileStorage({ directory, now: () => BASE_TIME });
     const [profile] = makeProfiles(1) as [Profile];
     storage.writeSync(profile);
     expect(await storage.read(profile.token)).toEqual(profile);
   });
 
   it('shows the header of a profile whose data is missing, marked incomplete', async () => {
-    const storage = new FileStorage({ directory });
+    // The profiles are dated BASE_TIME: on the real clock, the retention would drop them.
+    const storage = new FileStorage({ directory, now: () => BASE_TIME });
     const [profile] = makeProfiles(1) as [Profile];
     await storage.write(profile);
     await rm(join(directory, `${profile.token}.data.json.gz`));
@@ -224,7 +227,8 @@ describe('FileStorage', () => {
   });
 
   it('ignores files that are not profiles and damaged headers', async () => {
-    const storage = new FileStorage({ directory });
+    // The profiles are dated BASE_TIME: on the real clock, the retention would drop them.
+    const storage = new FileStorage({ directory, now: () => BASE_TIME });
     const [profile] = makeProfiles(1) as [Profile];
     await storage.write(profile);
     await writeFile(join(directory, 'notes.json'), '{}');
