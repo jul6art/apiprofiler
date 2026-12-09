@@ -55,12 +55,47 @@ export class PostgresJsInstrumentation extends InstrumentationBase<Instrumentati
       return moduleExports;
     };
     return [
-      new InstrumentationNodeModuleDefinition('postgres', VERSIONS, undefined, undefined, [
+      new InstrumentationNodeModuleDefinition('postgres', VERSIONS, watchFactory, undefined, [
         new InstrumentationNodeModuleFile('postgres/src/query.js', VERSIONS, patch, () => {}),
         new InstrumentationNodeModuleFile('postgres/cjs/src/query.js', VERSIONS, patch, () => {}),
       ]),
     ];
   }
+}
+
+/**
+ * The file of the class is not always reached: Node 22's asynchronous loader hooks give only the
+ * package's entry point. The factory is wrapped too: the first `sql` it makes gives the class,
+ * through a query that is built and never run.
+ */
+function watchFactory(moduleExports: unknown): unknown {
+  const wrap = (factory: unknown): unknown => {
+    if (typeof factory !== 'function') return factory;
+    return new Proxy(factory, {
+      apply(target, self, args): unknown {
+        const sql: unknown = Reflect.apply(target, self, args);
+        try {
+          const unsafe = (sql as { unsafe?: unknown } | undefined)?.unsafe;
+          if (typeof unsafe === 'function') {
+            const probe: unknown = unsafe('');
+            const prototype =
+              typeof probe === 'object' && probe !== null
+                ? (Object.getPrototypeOf(probe) as Prototype | null)
+                : null;
+            if (prototype !== null) watchQueries(prototype);
+          }
+        } catch (error) {
+          getRuntime()?.reportError(error);
+        }
+        return sql;
+      },
+    });
+  };
+  // CommonJS exports the factory; an ES module, its default export.
+  if (typeof moduleExports === 'function') return wrap(moduleExports);
+  const namespace = moduleExports as { default?: unknown };
+  if (typeof namespace?.default === 'function') namespace.default = wrap(namespace.default);
+  return moduleExports;
 }
 
 /** Wraps the class of postgres.js' queries, once. */
