@@ -1,4 +1,5 @@
 import { performance } from 'node:perf_hooks';
+import { getHeapStatistics } from 'node:v8';
 import { captureBody, cookieNames, parseQuery } from './body.ts';
 import type {
   CacheCallRecord,
@@ -636,7 +637,8 @@ export class ActiveProfile {
   #request: Omit<RequestCollector, 'response'> | undefined;
   #response: RequestCollector['response'];
   #params: Record<string, string> | undefined;
-  readonly #spans: SpanRecord[] = [];
+  /** The spans, their attributes copied when the profile is built, after the response. */
+  readonly #spans: (SpanRecord & { readonly source?: Readonly<Record<string, unknown>> })[] = [];
   readonly #queries: QueryRecord[] = [];
   readonly #logs: LogEntry[] = [];
   readonly #calls: HttpCallRecord[] = [];
@@ -1108,7 +1110,6 @@ export class ActiveProfile {
   addSpan(input: SpanInput): void {
     this.#record(() => {
       if (!this.#hasRoom('spans', this.#spans.length, this.#recorder.limits.spans)) return;
-      const attributes = this.#attributes(input.attributes);
       this.#spans.push({
         id: input.id,
         parentId: input.parentId,
@@ -1118,7 +1119,7 @@ export class ActiveProfile {
         start: this.offset(input.startTime),
         duration: input.durationMs,
         status: input.status,
-        ...(attributes === undefined ? {} : { attributes }),
+        ...(input.attributes === undefined ? {} : { source: input.attributes }),
       });
     });
   }
@@ -1249,7 +1250,12 @@ export class ActiveProfile {
   #build(): MutableProfile {
     const endTime = this.#endTime ?? this.#recorder.now();
     const durationMs = Math.max(0, endTime - this.startTime);
-    const spans = [...this.#spans].sort((a, b) => a.start - b.start);
+    const spans: SpanRecord[] = this.#spans
+      .map(({ source, ...span }) => {
+        const attributes = this.#attributes(source);
+        return attributes === undefined ? span : { ...span, attributes };
+      })
+      .sort((a, b) => a.start - b.start);
 
     const collectors: Record<string, unknown> = {};
     if (this.#request !== undefined) {
@@ -1614,8 +1620,9 @@ export class ActiveProfile {
   }
 }
 
+/** V8's heap in use: `process.memoryUsage()` would also read the resident size, from /proc on Linux. */
 function heapUsed(): number {
-  return process.memoryUsage().heapUsed;
+  return getHeapStatistics().used_heap_size;
 }
 
 function rss(): number {
