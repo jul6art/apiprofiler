@@ -237,8 +237,8 @@ the preload then leaves its libraries alone.
 - **Node.js 22.15 or later** (the floor set by `@fastify/otel`).
 - **Bun 1.x and Deno 2.x** with Hono (through `Bun.serve` and `Deno.serve`), Express and Fastify:
   each request gets its profile, with what the adapter records (request and response, route,
-  logs, errors), and the UI; a CI job runs it. The preload is Node's: under Bun and Deno, the
-  database, outgoing calls and the other libraries it instruments are not profiled.
+  logs, errors), and the UI; with the preload (`apiprofiler dev -- bun …` or `-- deno run …`),
+  SQL and outgoing calls too, tested with pg and `fetch` (see above). A CI job runs both.
 
 ## Performance
 
