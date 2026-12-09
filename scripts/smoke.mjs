@@ -53,9 +53,30 @@ try {
     "import express from 'express';\n\nconst app = express();\napp.get('/hello/:name', function hello(request, response) {\n  response.json({ hello: request.params.name });\n});\napp.listen(Number(process.env.PORT), () => console.error('ready'));\n",
   );
   const cli = tarballs.pop();
-  run(npm, ['install', '--no-audit', '--no-fund', 'express@5', ...tarballs], app);
+  run(npm, ['install', '--no-audit', '--no-fund', 'express@5', '@types/node@22', ...tarballs], app);
   run(npm, ['install', '--no-audit', '--no-fund', '--save-dev', cli], app);
   check(true, 'the packages install in a new project');
+
+  // TypeScript finds the types in a CommonJS project too: "module": "commonjs" resolves as node10,
+  // which reads no exports map (NestJS projects before 11), and "nodenext" does.
+  await writeFile(
+    join(app, 'types.ts'),
+    "import { profiler } from '@apiprofiler/express';\nimport { defineCollector } from '@apiprofiler/node';\n\nexport const middleware: (...args: any[]) => void = profiler();\nexport const collector = defineCollector<{ on: boolean }>({ title: 'Flags', panel: [] });\n",
+  );
+  const tsc = join(root, 'node_modules', 'typescript', 'bin', 'tsc');
+  for (const module of ['commonjs', 'nodenext']) {
+    const options = [
+      '--noEmit',
+      '--strict',
+      '--skipLibCheck',
+      '--module',
+      module,
+      '--target',
+      'es2023',
+    ];
+    run(process.execPath, [tsc, ...options, 'types.ts'], app);
+    check(true, `TypeScript finds the types with "module": "${module}"`);
+  }
 
   const init = run('npx', ['apiprofiler', 'init', '--yes', '--skip-install'], app);
   check(init.includes('apiprofiler init: express, npm'), 'init detects Express and npm');
