@@ -19,7 +19,7 @@ export function dump(value: unknown, label?: string): void {
   const runtime = getRuntime();
   const profile = runtime?.currentProfile();
   if (runtime === undefined || profile === undefined) return;
-  profile.addDump(value, callSite(runtime, dump), label);
+  profile.addDump(value, callSite(runtime, dump, true), label);
 }
 
 /**
@@ -141,9 +141,11 @@ export function currentToken(): string | undefined {
 export function callSite(
   runtime: Runtime,
   below: (...args: never[]) => unknown,
+  near = false,
 ): CodeLocation | undefined {
-  // The application is a few frames away in most cases; an ORM may hide it deeper.
-  for (const depth of [12, 64]) {
+  // The application is a few frames away in most cases; an ORM may hide it deeper. `near`: the
+  // application called `below` itself, its frame is right there (each frame read costs).
+  for (const depth of near ? NEAR_DEPTHS : FAR_DEPTHS) {
     const sites = callSites(depth, below);
     for (const site of sites) {
       const name = site.getFileName();
@@ -161,6 +163,9 @@ export function callSite(
   }
   return undefined;
 }
+
+const NEAR_DEPTHS: readonly number[] = [4, 16, 64];
+const FAR_DEPTHS: readonly number[] = [12, 64];
 
 function callSites(depth: number, below: (...args: never[]) => unknown): NodeJS.CallSite[] {
   const prepare = Error.prepareStackTrace;

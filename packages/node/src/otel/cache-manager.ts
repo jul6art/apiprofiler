@@ -80,7 +80,7 @@ function watchCache(runtime: Runtime, cache: unknown): void {
     const method = function (this: unknown, ...args: unknown[]): unknown {
       const profile = runtime.currentProfile();
       if (profile === undefined) return (original as Method).apply(this, args);
-      const origin = callSite(runtime, method);
+      const origin = callSite(runtime, method, true);
       const startTime = runtime.recorder.now();
       // wrap(key, compute): the value was not in the cache if compute ran.
       let computed = false;

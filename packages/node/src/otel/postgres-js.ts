@@ -158,7 +158,7 @@ export function watchQueries(prototype: Prototype): void {
     });
     const runtime = getRuntime();
     if (runtime?.currentProfile() === undefined) return;
-    const origin = callSite(runtime, remember);
+    const origin = callSite(runtime, remember, true);
     if (origin !== undefined) origins.set(this, origin);
   };
   Object.defineProperty(prototype, 'strings', { set: remember, configurable: true });

@@ -169,7 +169,10 @@ export function displayName(
       ? undefined
       : text(span.attributes, 'db.query.text', 'db.statement');
   if (statement !== undefined) {
-    const line = statement.replace(/\s+/g, ' ').trim();
+    // Most statements are one line already: the replacement runs only for the others.
+    const line = /\s\s|[\t\n\r]/.test(statement)
+      ? statement.replace(/\s+/g, ' ').trim()
+      : statement.trim();
     return line.length > 120 ? `${line.slice(0, 119)}…` : line;
   }
   const method = httpMethod(span.attributes);

@@ -17,7 +17,7 @@ export function withCallSite(
 ): unknown {
   const runtime = getRuntime();
   if (runtime?.currentProfile() === undefined) return run();
-  const origin = callSite(runtime, below);
+  const origin = callSite(runtime, below, true);
   const params = paramsOf?.();
   const pending = withPendingQuery(context.active(), {
     ...(origin === undefined ? {} : { origin }),

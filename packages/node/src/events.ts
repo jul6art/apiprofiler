@@ -32,7 +32,7 @@ export function watchEvents(emitter: EventEmitter, options: WatchEventsOptions =
     const runtime = getRuntime();
     const profile = runtime?.currentProfile();
     if (runtime === undefined || profile === undefined) return inherited.call(this, event, ...args);
-    const origin = callSite(runtime, emit);
+    const origin = callSite(runtime, emit, true);
     const listeners = this.listenerCount(event);
     const startTime = runtime.recorder.now();
     try {
