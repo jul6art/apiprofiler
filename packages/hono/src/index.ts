@@ -54,7 +54,7 @@ export function profiler(options: ProfilerOptions = {}): MiddlewareHandler {
         describeRequest(runtime, context, profile, middleware);
         await describeRefusedInput(runtime, context, profile);
         const call = jsonCall?.();
-        if (call !== undefined) await recordJson(runtime, context, profile, call);
+        if (call !== undefined) recordJson(runtime, profile, call);
       }
     } finally {
       fetched?.finish(context.res);

@@ -1,3 +1,4 @@
+import { Buffer } from 'node:buffer';
 import type { ActiveProfile } from '@apiprofiler/core';
 import type { Runtime } from '@apiprofiler/node';
 import { shapeOf } from '@apiprofiler/node';
@@ -8,12 +9,14 @@ export interface JsonCall {
   readonly start: number;
   readonly durationMs: number;
   readonly shape: string | undefined;
+  readonly bytes: number | undefined;
 }
 
 /**
- * Times `c.json`, which serializes the handler's value with JSON.stringify. Its size is read once
- * the request is done, from a copy of the response (`recordJson`). `json` is a getter of Hono's
- * context: the context gets its own.
+ * Times `c.json`, which serializes the handler's value with JSON.stringify, and reads the size of
+ * the text it made: JSON.stringify is watched while `c.json` runs, which is synchronous, so the
+ * response is not copied to be measured. `json` is a getter of Hono's context: the context gets
+ * its own.
  */
 export function watchJson(runtime: Runtime, context: Context): () => JsonCall | undefined {
   let call: JsonCall | undefined;
@@ -24,8 +27,32 @@ export function watchJson(runtime: Runtime, context: Context): () => JsonCall | 
       writable: true,
       value: (...args: unknown[]): unknown => {
         const start = runtime.recorder.now();
-        const result = json(...args);
-        call ??= { start, durationMs: runtime.recorder.now() - start, shape: shapeOf(args[0]) };
+        const stringify = JSON.stringify;
+        let depth = 0;
+        let text: string | undefined;
+        // The outermost call is the body; a toJSON method may stringify inside it.
+        JSON.stringify = function (this: unknown, ...rest: Parameters<typeof JSON.stringify>) {
+          depth += 1;
+          try {
+            const out = stringify.apply(JSON, rest);
+            if (depth === 1 && typeof out === 'string') text = out;
+            return out;
+          } finally {
+            depth -= 1;
+          }
+        } as typeof JSON.stringify;
+        let result: unknown;
+        try {
+          result = json(...args);
+        } finally {
+          JSON.stringify = stringify;
+        }
+        call ??= {
+          start,
+          durationMs: runtime.recorder.now() - start,
+          shape: shapeOf(args[0]),
+          bytes: text === undefined ? undefined : Buffer.byteLength(text),
+        };
         return result;
       },
     });
@@ -35,20 +62,13 @@ export function watchJson(runtime: Runtime, context: Context): () => JsonCall | 
   return () => call;
 }
 
-/** Records the serialization of the response, its size read from a copy. */
-export async function recordJson(
-  runtime: Runtime,
-  context: Context,
-  profile: ActiveProfile,
-  call: JsonCall,
-): Promise<void> {
+/** Records the serialization of the response. */
+export function recordJson(runtime: Runtime, profile: ActiveProfile, call: JsonCall): void {
   try {
-    const response = context.res;
-    const bytes = response.bodyUsed ? undefined : (await response.clone().arrayBuffer()).byteLength;
     profile.addSerialization({
       serializer: 'JSON.stringify',
       ...(call.shape === undefined ? {} : { shape: call.shape }),
-      ...(bytes === undefined ? {} : { bytes }),
+      ...(call.bytes === undefined ? {} : { bytes: call.bytes }),
       startTime: call.start,
       durationMs: call.durationMs,
     });
