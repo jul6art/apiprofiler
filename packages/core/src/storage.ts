@@ -67,6 +67,33 @@ export function tokenMatches(token: string, query: ProfileQuery): boolean {
 }
 
 /** Tells whether a profile header matches a query. */
+/**
+ * A profile's header from its stored text, or nothing when the text is not one: a file damaged,
+ * emptied, edited by hand or written under another name. Listing and reading rely on what is
+ * checked here; a header that fails is left out instead of failing the whole list.
+ */
+export function parseHeader(text: string, token: string): ProfileHeader | undefined {
+  let value: unknown;
+  try {
+    value = JSON.parse(text);
+  } catch {
+    return undefined;
+  }
+  if (typeof value !== 'object' || value === null) return undefined;
+  const header = value as { readonly [key: string]: unknown };
+  const summary = header['summary'] as { readonly [key: string]: unknown } | null | undefined;
+  return header['token'] === token &&
+    typeof header['startedAt'] === 'string' &&
+    typeof header['durationMs'] === 'number' &&
+    typeof summary === 'object' &&
+    summary !== null &&
+    Array.isArray(summary['alerts']) &&
+    typeof summary['counts'] === 'object' &&
+    summary['counts'] !== null
+    ? (value as ProfileHeader)
+    : undefined;
+}
+
 export function headerMatches(header: ProfileHeader, query: ProfileQuery): boolean {
   const { summary } = header;
   if (!tokenMatches(header.token, query)) return false;

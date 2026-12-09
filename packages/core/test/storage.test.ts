@@ -1,6 +1,7 @@
-import { mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { gzipSync } from 'node:zlib';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { Profile, ProfileStorage } from '../src/index.ts';
 import {
@@ -254,7 +255,25 @@ describe('FileStorage', () => {
     await storage.write(profile);
     await writeFile(join(directory, 'notes.json'), '{}');
     await writeFile(join(directory, 'zzzzzzzzzzzzzz.json'), '{broken');
-    expect((await storage.list()).map((header) => header.token)).toEqual([profile.token]);
+    // Damaged in every other way a file can be: empty, emptied to {}, another profile's header
+    // under this name, a folder with a profile's name, data that is not a profile's.
+    const [empty, blank, copied, data] = makeProfiles(5, 10)
+      .slice(1)
+      .map((item) => item.token);
+    await writeFile(join(directory, `${empty}.json`), '');
+    await writeFile(join(directory, `${blank}.json`), '{}');
+    await writeFile(
+      join(directory, `${copied}.json`),
+      JSON.stringify({ ...profile, token: profile.token }),
+    );
+    await mkdir(join(directory, 'yyyyyyyyyyyyyy.json'));
+    const damaged = { ...profile, token: data as string };
+    await storage.write(damaged);
+    await writeFile(join(directory, `${data}.data.json.gz`), gzipSync('"text"'));
+    expect((await storage.list()).map((header) => header.token)).toEqual([data, profile.token]);
+    for (const token of [empty, blank, copied, 'yyyyyyyyyyyyyy'])
+      expect(await storage.read(token as string)).toBeUndefined();
+    expect(await storage.read(data as string)).toMatchObject({ summary: { incomplete: true } });
   });
 
   it('lists an empty folder that does not exist yet', async () => {

@@ -8,7 +8,13 @@ import { FileStorage, resolveProfileDirectory } from './file-storage.ts';
 import type { Profile, ProfileData, ProfileHeader } from './profile.ts';
 import { splitProfile } from './profile.ts';
 import type { ProfileQuery, ProfileStorage, Retention } from './storage.ts';
-import { DEFAULT_RETENTION, headerMatches, listLimit, tokenMatches } from './storage.ts';
+import {
+  DEFAULT_RETENTION,
+  headerMatches,
+  listLimit,
+  parseHeader,
+  tokenMatches,
+} from './storage.ts';
 import { isProfileToken } from './token.ts';
 
 const gzipAsync = promisify(gzip);
@@ -59,9 +65,12 @@ export class SqliteStorage implements ProfileStorage {
     if (!isProfileToken(token)) return undefined;
     const row = this.#use().row.get(token) as { header: string; data: Uint8Array } | undefined;
     if (row === undefined) return undefined;
-    const header = JSON.parse(row.header) as ProfileHeader;
+    const header = parseHeader(row.header, token);
+    if (header === undefined) return undefined;
     try {
       const data = JSON.parse((await gunzipAsync(row.data)).toString('utf8')) as ProfileData;
+      if (typeof data !== 'object' || data === null || Array.isArray(data))
+        throw new SyntaxError('Not the data of a profile');
       return { ...header, ...data };
     } catch {
       return {
@@ -77,7 +86,7 @@ export class SqliteStorage implements ProfileStorage {
   async readHeader(token: string): Promise<ProfileHeader | undefined> {
     if (!isProfileToken(token)) return undefined;
     const row = this.#use().header.get(token) as { header: string } | undefined;
-    return row === undefined ? undefined : (JSON.parse(row.header) as ProfileHeader);
+    return row === undefined ? undefined : parseHeader(row.header, token);
   }
 
   async list(query: ProfileQuery = {}): Promise<ProfileHeader[]> {
@@ -90,8 +99,8 @@ export class SqliteStorage implements ProfileStorage {
     }>;
     for (const row of rows) {
       if (!tokenMatches(row.token, query)) continue;
-      const header = JSON.parse(row.header) as ProfileHeader;
-      if (!headerMatches(header, query)) continue;
+      const header = parseHeader(row.header, row.token);
+      if (header === undefined || !headerMatches(header, query)) continue;
       headers.push(header);
       if (headers.length >= limit) break;
     }

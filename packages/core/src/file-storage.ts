@@ -7,7 +7,13 @@ import { gunzip, gzip, gzipSync } from 'node:zlib';
 import type { Profile, ProfileData, ProfileHeader } from './profile.ts';
 import { splitProfile } from './profile.ts';
 import type { ProfileQuery, ProfileStorage, Retention } from './storage.ts';
-import { DEFAULT_RETENTION, headerMatches, listLimit, tokenMatches } from './storage.ts';
+import {
+  DEFAULT_RETENTION,
+  headerMatches,
+  listLimit,
+  parseHeader,
+  tokenMatches,
+} from './storage.ts';
 import { isProfileToken, tokenTime } from './token.ts';
 
 const gzipAsync = promisify(gzip);
@@ -86,8 +92,9 @@ export class FileStorage implements ProfileStorage {
       data = JSON.parse(
         (await gunzipAsync(await readFile(this.#dataPath(token)))).toString('utf8'),
       ) as ProfileData;
-    } catch (error) {
-      if (!isMissing(error) && !(error instanceof SyntaxError)) throw error;
+      if (typeof data !== 'object' || data === null || Array.isArray(data))
+        throw new SyntaxError('Not the data of a profile');
+    } catch {
       // Pruned between the two reads, or damaged: the header is still worth showing.
       return {
         ...header,
@@ -102,12 +109,14 @@ export class FileStorage implements ProfileStorage {
 
   async readHeader(token: string): Promise<ProfileHeader | undefined> {
     if (!isProfileToken(token)) return undefined;
+    let text: string;
     try {
-      return JSON.parse(await readFile(this.#headerPath(token), 'utf8')) as ProfileHeader;
-    } catch (error) {
-      if (isMissing(error) || error instanceof SyntaxError) return undefined;
-      throw error;
+      text = await readFile(this.#headerPath(token), 'utf8');
+    } catch {
+      // Pruned meanwhile, or no file to read under that name (a folder, a file not readable).
+      return undefined;
     }
+    return parseHeader(text, token);
   }
 
   async list(query: ProfileQuery = {}): Promise<ProfileHeader[]> {
