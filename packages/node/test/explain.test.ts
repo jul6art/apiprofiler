@@ -13,6 +13,7 @@ let db: PGlite;
 let socket: PGLiteSocketServer;
 let pool: pg.Pool;
 
+// PGlite starts a WebAssembly PostgreSQL: seconds on a busy machine.
 beforeAll(async () => {
   db = await PGlite.create();
   socket = new PGLiteSocketServer({ db, port: 0, host: '127.0.0.1' });
@@ -20,7 +21,7 @@ beforeAll(async () => {
   // What the preload does when the application imports pg.
   const [definition] = new PgPoolInstrumentation().getModuleDefinitions();
   definition?.patch?.(pg as unknown as Record<string, unknown>);
-});
+}, 30_000);
 
 afterAll(async () => {
   await pool?.end();

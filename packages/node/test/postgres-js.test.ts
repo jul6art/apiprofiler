@@ -29,13 +29,14 @@ let socket: PGLiteSocketServer;
 let url: string;
 let directory: string;
 
+// PGlite starts a WebAssembly PostgreSQL: seconds on a busy machine.
 beforeAll(async () => {
   db = await PGlite.create();
   socket = new PGLiteSocketServer({ db, port: 0, host: '127.0.0.1' });
   await socket.start();
   url = `postgres://postgres@${socket.getServerConn()}/postgres`;
   directory = await mkdtemp(join(tmpdir(), 'apiprofiler-postgres-js-'));
-});
+}, 30_000);
 
 afterAll(async () => {
   await socket.stop();

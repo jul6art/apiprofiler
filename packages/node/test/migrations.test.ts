@@ -11,6 +11,7 @@ let db: PGlite;
 const query: MigrationQuery = async (statement) =>
   (await db.query<Record<string, unknown>>(statement)).rows;
 
+// PGlite starts a WebAssembly PostgreSQL: seconds on a busy machine.
 beforeAll(async () => {
   root = await mkdtemp(join(tmpdir(), 'apiprofiler-migrations-'));
   for (const name of ['20261201000000_init', '20261208000000_orders'])
@@ -40,7 +41,7 @@ beforeAll(async () => {
     CREATE TABLE knex_migrations (name text);
     INSERT INTO knex_migrations VALUES ('20261201_users.js'), ('20261208_orders.js');
   `);
-});
+}, 30_000);
 
 afterAll(async () => {
   await db.close();
