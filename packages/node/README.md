@@ -29,3 +29,6 @@ export default defineConfig({ path: '/_profiler', ide: 'cursor', capture: { bodi
 ```
 
 Setup, panels and options: the [apiprofiler README](https://github.com/jul6art/apiprofiler#readme).
+
+To profile another framework with its routes, errors and the UI in the application: [writing an
+adapter](https://github.com/jul6art/apiprofiler/blob/master/docs/adapters.md).
