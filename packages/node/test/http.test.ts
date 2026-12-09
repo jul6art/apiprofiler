@@ -21,6 +21,8 @@ bus.on('order.created', () => {});
 bus.on('order.created', () => {});
 let runtime: Runtime;
 let app: Awaited<ReturnType<typeof listen>>;
+/** Called when the /hang route receives its request. */
+let hung: (() => void) | undefined;
 
 beforeAll(async () => {
   runtime = start({ storage, port: 7400 }) as Runtime;
@@ -91,6 +93,7 @@ beforeAll(async () => {
       response.end(Buffer.alloc(100));
     } else if (url.pathname === '/hang') {
       // Never answers: the client gives up.
+      hung?.();
     } else {
       response.statusCode = 404;
       response.end('not found');
@@ -211,19 +214,20 @@ describe('request profiles without the preload', () => {
   });
 
   it('marks the response of a request the client gave up on', async () => {
-    const token = await new Promise<string | null>((resolve) => {
-      const url = new URL(`${app.url}/hang`);
-      const request = httpRequest({ host: '127.0.0.1', port: url.port, path: '/hang' });
-      request.on('error', () => {});
-      request.end();
-      setTimeout(() => {
-        request.destroy();
-        resolve(null);
-      }, 50);
+    const received = new Promise<void>((resolve) => {
+      hung = resolve;
     });
-    expect(token).toBeNull();
-    await new Promise((resolve) => setTimeout(resolve, 50));
-    const [header] = await storage.list({ urlContains: '/hang' });
+    const request = httpRequest({ host: '127.0.0.1', port: new URL(app.url).port, path: '/hang' });
+    request.on('error', () => {});
+    request.end();
+    // The client gives up once the server has the request, however long that takes.
+    await received;
+    request.destroy();
+    let header: { token: string } | undefined;
+    for (let attempt = 0; attempt < 100 && header === undefined; attempt++) {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      [header] = await storage.list({ urlContains: '/hang' });
+    }
     const profile = await waitForProfile(storage, header?.token ?? null);
     expect((profile.collectors['request'] as RequestCollector).response?.aborted).toBe(true);
   });
