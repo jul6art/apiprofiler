@@ -80,7 +80,8 @@ beforeAll(async () => {
       };
       response.end('me');
     } else if (url.pathname === '/page') {
-      const html = '<!doctype html><html><body><h1>Page</h1></body></html>';
+      const html =
+        '<!doctype html><html><head lang="en"><script src="/app.js"></script></head><body><h1>Page</h1></body></html>';
       response.setHeader('content-type', 'text/html; charset=utf-8');
       response.setHeader('content-length', Buffer.byteLength(html));
       response.end(html);
@@ -265,7 +266,9 @@ describe('request profiles without the preload', () => {
       const html = await response.text();
       const token = response.headers.get('x-debug-token');
       expect(html).toBe(
-        `<!doctype html><html><body><h1>Page</h1><script type="module" src="/_profiler/assets/client/toolbar.js" data-apiprofiler-token="${token}" data-apiprofiler-base="/_profiler"></script></body></html>`,
+        // The script that watches the page's calls before the page's own scripts, which may call
+        // the API as they start; the toolbar, a module, at the end.
+        `<!doctype html><html><head lang="en"><script src="/_profiler/assets/client/calls.js"></script><script src="/app.js"></script></head><body><h1>Page</h1><script type="module" src="/_profiler/assets/client/toolbar.js" data-apiprofiler-token="${token}" data-apiprofiler-base="/_profiler"></script></body></html>`,
       );
       expect(Number(response.headers.get('content-length'))).toBe(Buffer.byteLength(html));
       const profile = await waitForProfile(storage, token);

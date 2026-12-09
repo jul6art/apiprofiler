@@ -35,11 +35,18 @@ afterAll(async () => {
 });
 
 describe('the Vite plugin', () => {
-  it("adds the toolbar's script to the page", async () => {
+  it("adds the toolbar's script to the page, and first in its head the one that watches its calls", async () => {
     const html = await (await fetch(url)).text();
     expect(html).toContain(
       '<script type="module" src="/@apiprofiler/assets/client/toolbar.js" data-apiprofiler-base="/@apiprofiler"></script>',
     );
+    expect(html).toMatch(
+      /<head>\s*<script src="\/@apiprofiler\/assets\/client\/calls\.js"><\/script>/,
+    );
+    const calls = await fetch(`${url}/@apiprofiler/assets/client/calls.js`);
+    expect(calls.status).toBe(200);
+    // A classic script: an import or export would not load before the page's scripts.
+    expect(await calls.text()).not.toMatch(/^\s*(?:import|export)\b/m);
   });
 
   it('serves the toolbar, its modules and its stylesheet', async () => {

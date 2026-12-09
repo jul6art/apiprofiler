@@ -189,7 +189,10 @@ function injectToolbar(response: ServerResponse, path: string, token: string): v
         const at = page.toLowerCase().lastIndexOf('</body>');
         if (at !== -1) {
           const tag = `<script type="module" src="${path}/assets/client/toolbar.js" data-apiprofiler-token="${token}" data-apiprofiler-base="${path}"></script>`;
-          const injected = `${page.slice(0, at)}${tag}${page.slice(at)}`;
+          const injected = withCallsScript(
+            `${page.slice(0, at)}${tag}${page.slice(at)}`,
+            `<script src="${path}/assets/client/calls.js"></script>`,
+          );
           if (this.getHeader('content-length') !== undefined)
             this.setHeader('content-length', Buffer.byteLength(injected));
           const encodingFirst = typeof rest[0] === 'string';
@@ -205,6 +208,17 @@ function injectToolbar(response: ServerResponse, path: string, token: string): v
     }
     return (end as (...args: unknown[]) => ServerResponse).call(this, chunk, ...rest);
   } as ServerResponse['end'];
+}
+
+/**
+ * The page with the script that watches its fetch and XHR calls first in its <head>, before the
+ * page's own scripts, which may call the API as they start; the toolbar, a module, runs after
+ * them. Without a <head>, before the page's first script.
+ */
+function withCallsScript(page: string, tag: string): string {
+  const head = /<head(?:\s[^>]*)?>/i.exec(page);
+  const at = head === null ? page.search(/<script\b/i) : head.index + head[0].length;
+  return at === -1 ? page : `${page.slice(0, at)}${tag}${page.slice(at)}`;
 }
 
 function htmlOf(response: ServerResponse, chunk: unknown, encoding: unknown): string | undefined {

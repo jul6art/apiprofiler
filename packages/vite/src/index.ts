@@ -41,6 +41,13 @@ export function apiprofiler(options: ApiprofilerPluginOptions = {}): Plugin {
     transformIndexHtml() {
       if (options.enabled === false) return [];
       return [
+        // First in <head>, a classic script: it sees the calls the page's scripts make as they
+        // start, before the toolbar, a module, runs.
+        {
+          tag: 'script',
+          attrs: { src: `${BASE}/assets/client/calls.js` },
+          injectTo: 'head-prepend',
+        },
         {
           tag: 'script',
           attrs: {

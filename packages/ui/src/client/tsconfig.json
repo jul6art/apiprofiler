@@ -7,7 +7,9 @@
     "lib": ["es2024", "dom", "dom.iterable"],
     "types": [],
     "declaration": true,
-    "isolatedDeclarations": false
+    "isolatedDeclarations": false,
+    // calls.ts, with no import or export, is a classic script: it must load before the page's.
+    "moduleDetection": "legacy"
   },
   "include": ["."],
   "references": [{ "path": "../../../core" }]

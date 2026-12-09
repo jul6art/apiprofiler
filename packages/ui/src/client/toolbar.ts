@@ -299,65 +299,30 @@ function blocks(header: ProfileHeader): Child {
   ];
 }
 
-/** Calls the page makes with fetch and XMLHttpRequest, when their response carries a profile. */
-function watchCalls(record: (call: PageCall) => void): void {
-  const nativeFetch = window.fetch.bind(window);
-  window.fetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
-    const started = performance.now();
-    const response = await nativeFetch(input, init);
-    try {
-      const responseToken = response.headers.get('x-debug-token');
-      if (responseToken !== null && /^[0-9a-z]{14}$/.test(responseToken)) {
-        const method = init?.method ?? (input instanceof Request ? input.method : 'GET');
-        const url = input instanceof Request ? input.url : String(input);
-        record({
-          method: method.toUpperCase(),
-          url,
-          status: response.status,
-          token: responseToken,
-          link: response.headers.get('x-debug-token-link') ?? undefined,
-          durationMs: performance.now() - started,
-        });
-      }
-    } catch {
-      // The page's call matters more than the toolbar.
-    }
-    return response;
-  };
+/** What calls.js keeps: the calls of the page so far, and the listeners of the next ones. */
+interface WatchedCalls {
+  readonly calls: PageCall[];
+  readonly listeners: ((call: PageCall) => void)[];
+}
 
-  const open = XMLHttpRequest.prototype.open;
-  const send = XMLHttpRequest.prototype.send;
-  const requests = new WeakMap<XMLHttpRequest, { method: string; url: string; started: number }>();
-  XMLHttpRequest.prototype.open = function (
-    this: XMLHttpRequest,
-    method: string,
-    url: string | URL,
-    ...rest: unknown[]
-  ) {
-    requests.set(this, { method: method.toUpperCase(), url: String(url), started: 0 });
-    return (open as (...args: unknown[]) => void).call(this, method, url, ...rest);
-  } as typeof XMLHttpRequest.prototype.open;
-  XMLHttpRequest.prototype.send = function (
-    this: XMLHttpRequest,
-    body?: Document | XMLHttpRequestBodyInit | null,
-  ) {
-    const request = requests.get(this);
-    if (request !== undefined) {
-      request.started = performance.now();
-      this.addEventListener('loadend', () => {
-        const responseToken = this.getResponseHeader('x-debug-token');
-        if (responseToken !== null && /^[0-9a-z]{14}$/.test(responseToken)) {
-          record({
-            method: request.method,
-            url: request.url,
-            status: this.status,
-            token: responseToken,
-            link: this.getResponseHeader('x-debug-token-link') ?? undefined,
-            durationMs: performance.now() - request.started,
-          });
-        }
-      });
-    }
-    return send.call(this, body);
+/**
+ * The calls the page makes with fetch and XMLHttpRequest whose response carries a profile, as
+ * calls.js records them: loaded first in <head>, it sees those the page's scripts make as they
+ * start, before this module runs. A page that has not loaded it gets it now, and its later calls.
+ */
+function watchCalls(record: (call: PageCall) => void): void {
+  const page = window as unknown as { apiprofilerCalls?: WatchedCalls };
+  const listen = (state: WatchedCalls): void => {
+    for (const call of state.calls) record(call);
+    state.listeners.push(record);
   };
+  if (page.apiprofilerCalls !== undefined) {
+    listen(page.apiprofilerCalls);
+    return;
+  }
+  const loader = h('script', { src: `${base}/assets/client/calls.js` });
+  loader.addEventListener('load', () => {
+    if (page.apiprofilerCalls !== undefined) listen(page.apiprofilerCalls);
+  });
+  document.head.append(loader);
 }
