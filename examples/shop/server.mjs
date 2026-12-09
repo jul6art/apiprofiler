@@ -3,6 +3,7 @@
 // once per order; and a template, an e-mail. Run it with `npm run demo` at the root of the
 // repository.
 
+import { createHash } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
@@ -151,7 +152,7 @@ app.get('/', function home(_request, response) {
 <li><a href="/api/orders/3">/api/orders/3</a>: a dump, a measured section, and feature flags in a panel of the application's own</li>
 <li><a href="/api/weather">/api/weather</a>: an outgoing call, profiled on both sides</li>
 <li><a href="/api/fail">/api/fail</a>: an error with a cause</li>
-<li><a href="/api/slow">/api/slow</a>: a blocked event loop</li>
+<li><a href="/api/slow">/api/slow</a>: a blocked event loop; its CPU profile with Replay with CPU profile</li>
 <li><a href="/api/graphql">/api/graphql</a>: a GraphQL query whose resolver runs once per order</li>
 <li><a href="/orders/3/receipt">/orders/3/receipt</a>: a page rendered from a template</li>
 <li><a href="/api/orders/3/confirm">/api/orders/3/confirm</a>: an e-mail, sent nowhere, its texts translated (one missing), and the order's state machine</li>
@@ -363,10 +364,29 @@ app.get('/api/fail', async function failingHandler() {
 });
 
 app.get('/api/slow', function slowHandler(_request, response) {
-  const end = Date.now() + 120;
-  while (Date.now() < end) {}
-  response.json({ done: true });
+  response.json(buildReport(120));
 });
+
+// CPU work of the application's own, for the CPU panel: a report that scores orders for 120 ms.
+function buildReport(budgetMs) {
+  const end = Date.now() + budgetMs;
+  const rows = [];
+  while (Date.now() < end) rows.push(scoreOrder(rows.length));
+  return { scored: rows.length, best: rows.sort((a, b) => b.score - a.score).slice(0, 3) };
+}
+
+function scoreOrder(id) {
+  const lines = Array.from({ length: 24 }, (_, index) => priceLine(id, index));
+  return { id, score: lines.reduce((sum, price) => sum + price, 0), digest: checksum(lines) };
+}
+
+function priceLine(id, index) {
+  return Math.round(Math.sqrt(id * 31 + index) * Math.log(index + 2) * 100) / 100;
+}
+
+function checksum(values) {
+  return createHash('sha1').update(values.join(',')).digest('hex').slice(0, 8);
+}
 
 const port = Number(process.env.PORT ?? 3000);
 app.listen(port, () => {
