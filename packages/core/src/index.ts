@@ -6,6 +6,10 @@ export type {
   CapturedBody,
   CodeSnippet,
   ConfigCollector,
+  CpuCategory,
+  CpuCollector,
+  CpuHotFunction,
+  CpuNode,
   CustomCollector,
   CustomSummary,
   DbCollector,
@@ -63,6 +67,8 @@ export type {
 export { BUILT_IN_PANELS } from './collectors.ts';
 export type { ProfileComparison } from './compare.ts';
 export { compareProfiles } from './compare.ts';
+export type { CpuProfileOptions, V8CpuProfile } from './cpu.ts';
+export { cpuProfileOf } from './cpu.ts';
 export type { DiagnoseInput, Thresholds } from './diagnose.ts';
 export { alertCodes, DEFAULT_THRESHOLDS, diagnose } from './diagnose.ts';
 export type { FileStorageOptions } from './file-storage.ts';

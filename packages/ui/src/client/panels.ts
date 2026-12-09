@@ -3,6 +3,7 @@ import type {
   CapturedBody,
   CodeLocation,
   ConfigCollector,
+  CpuCollector,
   CustomCollector,
   DbCollector,
   DumpCollector,
@@ -41,6 +42,7 @@ import { BASE, CAN_EXPLAIN, CAN_REPLAY, explainQuery, replayProfile } from './ap
 import type { Language } from './code.ts';
 import { codeBlock } from './code.ts';
 import { chip, copyButton } from './copy.ts';
+import { cpuPanel } from './cpu.ts';
 import type { Child } from './dom.ts';
 import { h, replaceChildren } from './dom.ts';
 import { editorLink, shortPath } from './editor.ts';
@@ -75,6 +77,7 @@ export interface Panel {
 const BUILT_IN = new Set([
   'request',
   'performance',
+  'cpu',
   'exception',
   'logs',
   'db',
@@ -132,6 +135,7 @@ export function panelsOf(profile: Profile, imported = false): Panel[] {
   const translation = collectors['translation'] as TranslationCollector | undefined;
   const workflow = collectors['workflow'] as WorkflowCollector | undefined;
   const migrations = collectors['migrations'] as MigrationsCollector | undefined;
+  const cpu = collectors['cpu'] as CpuCollector | undefined;
   // The lifecycle of the request: the middlewares, hooks and guards of the framework, in order.
   const lifecycle = profile.spans
     .filter((span) => span.category === 'middleware')
@@ -162,6 +166,21 @@ export function panelsOf(profile: Profile, imported = false): Panel[] {
       empty: profile.spans.length === 0,
       render: () => renderTimeline(profile, performance),
     },
+    // Only for the requests that asked for it (the X-Apiprofiler-Cpu header, a replay with it).
+    ...(cpu === undefined
+      ? []
+      : [
+          {
+            id: 'cpu',
+            title: 'CPU',
+            icon: 'cpu',
+            ...(cpu.unavailable === undefined
+              ? { badge: duration(cpu.durationMs) }
+              : { badge: '–', badgeClass: 'count-warn' }),
+            empty: false,
+            render: () => cpuPanel(cpu),
+          },
+        ]),
     {
       id: 'exception',
       title: 'Exception',
@@ -691,56 +710,74 @@ function cell(value: unknown, format: PanelColumn['format']): Child {
   return String(value);
 }
 
-/** Sends the request again, then links to the new profile and to the comparison of the two. */
-function replayButton(token: string): HTMLElement {
+/**
+ * Sends the request again, then links to the new profile and to the comparison of the two; with
+ * the CPU sampled, to the CPU panel of the new profile.
+ */
+function replayButtons(token: string): HTMLElement {
   const outcome = h('span', { class: 'replay-outcome' });
-  const button = h(
-    'button',
-    {
-      type: 'button',
-      class: 'ghost',
-      title: 'Send this request again, without its cookies and authorization',
-      onclick: async () => {
-        button.disabled = true;
-        replaceChildren(outcome, 'Sending…');
-        try {
-          const replayed = await replayProfile(token);
-          replaceChildren(
-            outcome,
-            h('span', { class: statusClass(replayed.status) }, String(replayed.status)),
-            ` in ${duration(replayed.durationMs)}`,
-            replayed.leftOut.length === 0 ? '' : ` (sent without ${replayed.leftOut.join(', ')})`,
-            replayed.token === undefined
-              ? ''
-              : [
-                  ' · ',
-                  h('a', { href: `${BASE}/${replayed.token}` }, 'its profile'),
-                  ' · ',
-                  h(
-                    'a',
-                    { href: `${BASE}/compare?base=${token}&head=${replayed.token}` },
-                    'compare with this one',
-                  ),
-                ],
-          );
-        } catch (error) {
-          replaceChildren(
-            outcome,
-            h(
-              'span',
-              { class: 'error-text' },
-              error instanceof Error ? error.message : String(error),
-            ),
-          );
-        } finally {
-          button.disabled = false;
-        }
+  const buttons: HTMLButtonElement[] = [];
+  const replay = async (cpu: boolean): Promise<void> => {
+    for (const button of buttons) button.disabled = true;
+    replaceChildren(outcome, 'Sending…');
+    try {
+      const replayed = await replayProfile(token, cpu);
+      replaceChildren(
+        outcome,
+        h('span', { class: statusClass(replayed.status) }, String(replayed.status)),
+        ` in ${duration(replayed.durationMs)}`,
+        replayed.leftOut.length === 0 ? '' : ` (sent without ${replayed.leftOut.join(', ')})`,
+        replayed.token === undefined
+          ? ''
+          : [
+              ' · ',
+              h(
+                'a',
+                { href: `${BASE}/${replayed.token}${cpu ? '#cpu' : ''}` },
+                cpu ? 'its CPU profile' : 'its profile',
+              ),
+              ' · ',
+              h(
+                'a',
+                { href: `${BASE}/compare?base=${token}&head=${replayed.token}` },
+                'compare with this one',
+              ),
+            ],
+      );
+    } catch (error) {
+      replaceChildren(
+        outcome,
+        h('span', { class: 'error-text' }, error instanceof Error ? error.message : String(error)),
+      );
+    } finally {
+      for (const button of buttons) button.disabled = false;
+    }
+  };
+  buttons.push(
+    h(
+      'button',
+      {
+        type: 'button',
+        class: 'ghost',
+        title: 'Send this request again, without its cookies and authorization',
+        onclick: () => replay(false),
       },
-    },
-    icon('replay', 14),
-    'Replay',
-  ) as HTMLButtonElement;
-  return h('p', { class: 'replay' }, button, outcome);
+      icon('replay', 14),
+      'Replay',
+    ) as HTMLButtonElement,
+    h(
+      'button',
+      {
+        type: 'button',
+        class: 'ghost',
+        title: 'Send it again and sample the CPU while the application runs it',
+        onclick: () => replay(true),
+      },
+      icon('cpu', 14),
+      'Replay with CPU profile',
+    ) as HTMLButtonElement,
+  );
+  return h('p', { class: 'replay' }, ...buttons, outcome);
 }
 
 function requestPanel(request: RequestCollector, token: string, canReplay: boolean): Child {
@@ -748,7 +785,7 @@ function requestPanel(request: RequestCollector, token: string, canReplay: boole
   return [
     section(
       'Replay this request',
-      canReplay ? replayButton(token) : null,
+      canReplay ? replayButtons(token) : null,
       codeBlock({
         title: 'Shell',
         variants: [

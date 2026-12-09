@@ -267,7 +267,15 @@ export function createProfilerMcpServer(options: McpServerOptions): McpServer {
         title: 'Replay a request',
         description:
           'Sends a recorded request again to the application on this machine, without its cookies and authorization, and returns the token of the new profile. It runs the request for real: a POST creates again what it created. Turned on by the mcp.actions option.',
-        inputSchema: z.object({ token: token.describe('The profile of the request to replay.') }),
+        inputSchema: z.object({
+          token: token.describe('The profile of the request to replay.'),
+          cpu: z
+            .boolean()
+            .optional()
+            .describe(
+              'Sample the CPU while the application runs it: the call tree of the new profile is in its cpu panel.',
+            ),
+        }),
         annotations: {
           readOnlyHint: false,
           destructiveHint: true,
@@ -275,7 +283,13 @@ export function createProfilerMcpServer(options: McpServerOptions): McpServer {
           openWorldHint: false,
         },
       },
-      async (input) => toolResult(await replayRequest(storage, actions, input)),
+      async ({ token: replayed, cpu }) =>
+        toolResult(
+          await replayRequest(storage, actions, {
+            token: replayed,
+            ...(cpu === undefined ? {} : { cpu }),
+          }),
+        ),
     );
   }
   const explainer = actions?.explain;

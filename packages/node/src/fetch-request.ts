@@ -1,5 +1,6 @@
 import type { IncomingMessage } from 'node:http';
 import type { ActiveProfile } from '@apiprofiler/core';
+import { CPU_HEADER, CpuSampler } from './cpu.ts';
 import { serverTimingOf } from './http-server.ts';
 import { isIgnored, pathOf } from './options.ts';
 import type { Runtime } from './runtime.ts';
@@ -33,6 +34,7 @@ export function openFetchProfile(runtime: Runtime, request: Request): FetchProfi
   const profile = recorder.open({ type: 'request' });
   profile.framework = runtime.framework;
   profile.setRequest({ method: request.method, url: target, headers });
+  runtime.cpu.requestStarted(profile, CpuSampler.asked(headers[CPU_HEADER]));
 
   let finished = false;
   return {
@@ -42,6 +44,7 @@ export function openFetchProfile(runtime: Runtime, request: Request): FetchProfi
       if (finished) return;
       finished = true;
       try {
+        runtime.cpu.requestEnded(profile);
         profile.stopTiming();
         profile.routes = runtime.routes?.();
         const endTime = recorder.now();

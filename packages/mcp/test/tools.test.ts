@@ -149,6 +149,60 @@ describe('get_panel', () => {
   });
 });
 
+describe('the cpu panel', () => {
+  it('gives an agent the hot functions and the calls that took at least 1 % of the time', async () => {
+    const storage = new MemoryStorage();
+    const recorder = new Recorder({
+      storage,
+      app: { name: 'shop', pid: 1, runtime: { name: 'node', version: 'v24' } },
+    });
+    const profile = recorder.open({ type: 'request' });
+    profile.setCpuProfile({
+      intervalUs: 100,
+      durationMs: 100,
+      samples: 100,
+      nodes: [
+        { parent: -1, name: '(root)', category: 'program', selfMs: 0, totalMs: 100 },
+        {
+          parent: 0,
+          name: 'handler',
+          file: '/app/a.js',
+          line: 3,
+          category: 'app',
+          selfMs: 10,
+          totalMs: 99.5,
+        },
+        {
+          parent: 1,
+          name: 'render',
+          file: '/app/a.js',
+          line: 9,
+          category: 'app',
+          selfMs: 89.5,
+          totalMs: 89.5,
+        },
+        { parent: 0, name: 'tick', category: 'node', selfMs: 0.5, totalMs: 0.5 },
+      ],
+      hot: [{ name: 'render', file: '/app/a.js', line: 9, category: 'app', selfMs: 89.5 }],
+      categories: { app: 99.5, node: 0.5 },
+    });
+    profile.end();
+    await recorder.flush();
+    const answer = await getPanel(storage, { token: profile.token, panel: 'cpu' });
+    expect(answer.data['value']).toMatchObject({
+      samples: 100,
+      hot: [{ name: 'render', selfMs: 89.5 }],
+      categories: { app: 99.5, node: 0.5 },
+      callTree: [
+        { index: 0, parent: -1, name: '(root)' },
+        { index: 1, parent: 0, name: 'handler' },
+        { index: 2, parent: 1, name: 'render' },
+      ],
+      nodesInProfile: 4,
+    });
+  });
+});
+
 describe('get_timeline', () => {
   it('nests the spans, longest first, and filters short ones', async () => {
     const { storage, tokens } = await seededStorage();

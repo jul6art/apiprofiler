@@ -5,6 +5,7 @@ import type {
   CacheCollector,
   CapturedBody,
   ConfigCollector,
+  CpuCollector,
   CustomCollector,
   CustomSummary,
   DbCollector,
@@ -648,6 +649,7 @@ export class ActiveProfile {
   readonly #graphqlOperations: GraphqlOperation[] = [];
   readonly #events: EventRecord[] = [];
   readonly #llmCalls: LlmCall[] = [];
+  #cpu: CpuCollector | undefined;
   readonly #realtime: RealtimeRecord[] = [];
   readonly #serializations: SerializationRecord[] = [];
   readonly #transitions: WorkflowTransition[] = [];
@@ -783,6 +785,13 @@ export class ActiveProfile {
         ...(answer === undefined ? {} : { answer: answer.slice(0, limit) }),
         ...(answer !== undefined && answer.length > limit ? { truncated: true } : {}),
       });
+    });
+  }
+
+  /** The CPU profile of the request, or why there is none. */
+  setCpuProfile(cpu: CpuCollector): void {
+    this.#record(() => {
+      this.#cpu = cpu;
     });
   }
 
@@ -1370,6 +1379,7 @@ export class ActiveProfile {
       const llm: LlmCollector = withDropped({ calls: this.#llmCalls }, this.#dropped['llm']);
       collectors['llm'] = llm;
     }
+    if (this.#cpu !== undefined) collectors['cpu'] = this.#cpu;
     if (this.#events.length > 0) {
       const events: EventsCollector = withDropped(
         { events: this.#events },

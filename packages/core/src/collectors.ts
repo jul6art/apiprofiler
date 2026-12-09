@@ -542,6 +542,59 @@ export interface LlmCollector {
   readonly dropped?: number;
 }
 
+/**
+ * Where the time of a node of a CPU profile went: the application's code, a library, Node
+ * itself, the garbage collector, V8's own work, or nothing to run.
+ */
+export type CpuCategory = 'app' | 'library' | 'node' | 'gc' | 'program' | 'idle';
+
+/** A function in the call tree of a CPU profile, at one place in the tree. */
+export interface CpuNode {
+  /** The index of the caller in `nodes`; -1 for the root. */
+  readonly parent: number;
+  readonly name: string;
+  /** The file of the function, relative to the project for its own code. */
+  readonly file?: string;
+  readonly line?: number;
+  readonly category: CpuCategory;
+  /** Time spent in the function itself. */
+  readonly selfMs: number;
+  /** Time spent in the function and in what it called. */
+  readonly totalMs: number;
+}
+
+/** A function and the time spent in it, all its calls added up. */
+export interface CpuHotFunction {
+  readonly name: string;
+  readonly file?: string;
+  readonly line?: number;
+  readonly category: CpuCategory;
+  readonly selfMs: number;
+}
+
+/**
+ * A CPU profile of the request, sampled by V8 while it ran (asked with the
+ * `X-Apiprofiler-Cpu: 1` header, or a replay with the CPU profiled).
+ */
+export interface CpuCollector {
+  /** The interval V8 was asked to sample at, in microseconds. */
+  readonly intervalUs: number;
+  readonly durationMs: number;
+  readonly samples: number;
+  /** The call tree, depth first: the root first, each node after its caller. */
+  readonly nodes: readonly CpuNode[];
+  /** The functions that took the most time of their own, the most first. */
+  readonly hot: readonly CpuHotFunction[];
+  /** The time of each category, from every sample. */
+  readonly categories: Readonly<Partial<Record<CpuCategory, number>>>;
+  /** The smallest nodes were left out; their time is in their callers' totals. */
+  readonly truncated?: boolean;
+  /** Other requests ran while V8 sampled: their work is in the profile too. */
+  readonly concurrent?: number;
+  /** Why there is no profile: another request was being profiled, or the runtime has no profiler. */
+  readonly unavailable?: string;
+}
+
 /** A column of a table of a custom panel: a field of the entries, and how to show it. */
 export interface PanelColumn {
   readonly key: string;
@@ -611,6 +664,7 @@ export interface BuiltInCollectors {
   readonly graphql?: GraphqlCollector;
   readonly events?: EventsCollector;
   readonly llm?: LlmCollector;
+  readonly cpu?: CpuCollector;
   readonly notifier?: NotifierCollector;
   readonly realtime?: RealtimeCollector;
   readonly serializer?: SerializerCollector;
@@ -623,6 +677,7 @@ export interface BuiltInCollectors {
 export const BUILT_IN_PANELS: readonly (keyof BuiltInCollectors)[] = [
   'request',
   'performance',
+  'cpu',
   'exception',
   'logs',
   'db',

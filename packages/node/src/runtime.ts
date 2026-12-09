@@ -16,6 +16,7 @@ import { CustomCollectors, invalidCollectorName } from './collector.ts';
 import { collectConfig } from './config.ts';
 import { readConfigFile } from './config-file.ts';
 import { watchConsole } from './console.ts';
+import { CpuSampler } from './cpu.ts';
 import { watchEventLoop } from './event-loop.ts';
 import { addSnippets } from './exceptions.ts';
 import { watchGraphql } from './graphql.ts';
@@ -75,6 +76,8 @@ export class Runtime {
   spans: SpanHooks | undefined;
   /** The collectors of the application's own. */
   custom: CustomCollectors = new CustomCollectors(new Map());
+  /** Samples the CPU of the requests that ask for it. */
+  readonly cpu: CpuSampler = new CpuSampler(this);
   /** The options given to `start`, kept to merge later calls. */
   userOptions: ProfilerOptions = {};
   readonly #app: AppInfo;
@@ -216,6 +219,7 @@ export class Runtime {
       }
     }
     await stopLocalServer(this);
+    this.cpu.close();
     for (const profile of [...this.recorder.active]) profile.finalizeNow();
     await this.recorder.flush();
     if (getRuntime() === this) delete (globalThis as Record<symbol, unknown>)[RUNTIME];

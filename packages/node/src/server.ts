@@ -70,7 +70,11 @@ const handleReplayRequest: ProfilerHandler = async (request, context) => {
   const actions = context.mcpActions;
   if (actions?.replay !== true)
     return json({ error: 'Turn the actions on (the mcp.actions option) to replay requests.' }, 403);
-  const answer = await replayRequest(context.storage, actions, { token: match[1] as string });
+  const cpu = new URL(request.url).searchParams.get('cpu') === '1';
+  const answer = await replayRequest(context.storage, actions, {
+    token: match[1] as string,
+    ...(cpu ? { cpu } : {}),
+  });
   return answer.isError === true ? json({ error: answer.message }, 422) : json(answer.data);
 };
 

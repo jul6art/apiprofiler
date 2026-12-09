@@ -3,6 +3,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { TLSSocket } from 'node:tls';
 import type { ActiveProfile, BodyInput } from '@apiprofiler/core';
 import { isTextContentType } from '@apiprofiler/core';
+import { CPU_HEADER, CpuSampler } from './cpu.ts';
 import { isIgnored, pathOf } from './options.ts';
 import { clientOf } from './redirects.ts';
 import type { Runtime } from './runtime.ts';
@@ -90,6 +91,7 @@ function openRequestProfile(
     httpVersion: request.httpVersion,
     ...(request.socket.remoteAddress === undefined ? {} : { ip: request.socket.remoteAddress }),
   });
+  runtime.cpu.requestStarted(profile, CpuSampler.asked(request.headers[CPU_HEADER]));
   const client = clientOf(request);
   const redirectedFrom = runtime.redirects.take(client, request.url ?? '/');
   if (redirectedFrom !== undefined) profile.redirectedFrom = redirectedFrom;
@@ -105,6 +107,7 @@ function openRequestProfile(
   const finish = (aborted: boolean): void => {
     if (ended) return;
     ended = true;
+    runtime.cpu.requestEnded(profile);
     profile.stopTiming();
     try {
       profile.routes = runtime.routes?.();

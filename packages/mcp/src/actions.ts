@@ -45,7 +45,12 @@ const CREDENTIALS = new Set(['authorization', 'proxy-authorization', 'cookie']);
 
 export interface ReplayInput {
   readonly token: string;
+  /** Samples the CPU while the application runs the replayed request: its cpu panel. */
+  readonly cpu?: boolean;
 }
+
+/** The request header that asks the application for the CPU profile of a request. */
+const CPU_HEADER = 'x-apiprofiler-cpu';
 
 /**
  * Sends a recorded request again, without its cookies and its authorization, to the local host
@@ -86,8 +91,11 @@ export async function replayRequest(
       if (CREDENTIALS.has(lower) || text === REDACTED) removed.push(name);
       continue;
     }
+    // A recorded request that asked for its CPU profile is replayed with it only when asked.
+    if (lower === CPU_HEADER) continue;
     headers.set(name, text);
   }
+  if (input.cpu === true) headers.set(CPU_HEADER, '1');
 
   const started = performance.now();
   let response: Response;
@@ -114,10 +122,10 @@ export async function replayRequest(
   ].filter((note) => note !== '');
   return {
     message: [
-      `Replayed ${request.method} ${request.path}: ${response.status} in ${durationMs} ms.`,
+      `Replayed ${request.method} ${request.path}${input.cpu === true ? ', its CPU sampled' : ''}: ${response.status} in ${durationMs} ms.`,
       token === undefined
         ? 'The response has no profile.'
-        : `Its profile is ${token}: get_profile or compare_profiles against ${found.token}.`,
+        : `Its profile is ${token}: get_profile or compare_profiles against ${found.token}${input.cpu === true ? ', get_panel with panel "cpu" for its call tree' : ''}.`,
       ...notes,
     ].join(' '),
     data: {

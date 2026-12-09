@@ -15,8 +15,9 @@ export const CAN_REPLAY: boolean = meta('apiprofiler-actions').split(' ').includ
 /** Sends a recorded request again, without its cookies and authorization; its new profile. */
 export async function replayProfile(
   token: string,
+  cpu = false,
 ): Promise<{ token?: string; status: number; durationMs: number; leftOut: string[] }> {
-  const response = await fetch(`${BASE}/api/profiles/${token}/replay`, {
+  const response = await fetch(`${BASE}/api/profiles/${token}/replay${cpu ? '?cpu=1' : ''}`, {
     method: 'POST',
     headers: { accept: 'application/json' },
   });

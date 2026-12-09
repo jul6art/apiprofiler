@@ -2,6 +2,8 @@ import type {
   Alert,
   AlertCode,
   ConfigCollector,
+  CpuCollector,
+  CpuNode,
   LlmCollector,
   Profile,
   ProfileCounts,
@@ -35,6 +37,7 @@ const RECENT_MS = 10_000;
 export const PANELS: readonly string[] = [
   'request',
   'performance',
+  'cpu',
   'exception',
   'logs',
   'db',
@@ -516,6 +519,7 @@ function panelData(profile: Profile, panel: string, includeBodies: boolean): unk
       })),
     };
   }
+  if (panel === 'cpu') return cpuSummary(value as CpuCollector);
   if (panel !== 'request') return value;
   const request = value as RequestCollector;
   const { body, response, ...rest } = request;
@@ -529,6 +533,28 @@ function panelData(profile: Profile, panel: string, includeBodies: boolean): unk
     ...rest,
     ...(body === undefined ? {} : { body: LEFT_OUT }),
     ...(response === undefined ? {} : { response: withoutBody(response) }),
+  };
+}
+
+/**
+ * The CPU panel for an agent: the time by category, the hot functions, and the call tree cut to
+ * the calls that took at least 1 % of the time, at most 100 of them.
+ */
+function cpuSummary(cpu: CpuCollector): unknown {
+  const { nodes, ...rest } = cpu;
+  const floor = (nodes[0]?.totalMs ?? 0) / 100;
+  const kept = new Map<number, number>();
+  const callTree: (CpuNode & { readonly index: number })[] = [];
+  nodes.forEach((node, index) => {
+    if (callTree.length >= 100 || node.totalMs < floor) return;
+    if (node.parent !== -1 && !kept.has(node.parent)) return;
+    kept.set(index, callTree.length);
+    callTree.push({ ...node, index: callTree.length, parent: kept.get(node.parent) ?? -1 });
+  });
+  return {
+    ...rest,
+    callTree,
+    ...(callTree.length < nodes.length ? { nodesInProfile: nodes.length } : {}),
   };
 }
 

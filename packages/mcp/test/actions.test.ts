@@ -104,6 +104,23 @@ describe('replay_request', () => {
     expect(JSON.parse(sent?.body ?? '')).toEqual({ item: 'book', password: REDACTED });
   });
 
+  it('asks the application for the CPU profile of the replay only when told to', async () => {
+    const storage = new MemoryStorage();
+    // A request that asked for its CPU profile: the header is not sent again by itself.
+    const profile = recorded({ headers: { host, 'x-apiprofiler-cpu': '1' } });
+    await storage.write(profile);
+    await replayRequest(storage, { replay: true }, { token: profile.token });
+    expect(received.at(-1)?.headers['x-apiprofiler-cpu']).toBeUndefined();
+    const answer = await replayRequest(
+      storage,
+      { replay: true },
+      { token: profile.token, cpu: true },
+    );
+    expect(received.at(-1)?.headers['x-apiprofiler-cpu']).toBe('1');
+    expect(answer.message).toContain('its CPU sampled');
+    expect(answer.message).toContain('panel "cpu"');
+  });
+
   it('only replays to a local host, and a body captured in full', async () => {
     const storage = new MemoryStorage();
     const remote = recorded({ headers: { host: 'api.example.com' } });

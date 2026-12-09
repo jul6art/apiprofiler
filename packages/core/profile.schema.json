@@ -383,6 +383,160 @@
       ],
       "type": "object"
     },
+    "CpuCategory": {
+      "description": "Where the time of a node of a CPU profile went: the application's code, a library, Node itself, the garbage collector, V8's own work, or nothing to run.",
+      "enum": [
+        "app",
+        "library",
+        "node",
+        "gc",
+        "program",
+        "idle"
+      ],
+      "type": "string"
+    },
+    "CpuCollector": {
+      "additionalProperties": false,
+      "description": "A CPU profile of the request, sampled by V8 while it ran (asked with the `X-Apiprofiler-Cpu: 1` header, or a replay with the CPU profiled).",
+      "properties": {
+        "categories": {
+          "additionalProperties": false,
+          "description": "The time of each category, from every sample.",
+          "properties": {
+            "app": {
+              "type": "number"
+            },
+            "gc": {
+              "type": "number"
+            },
+            "idle": {
+              "type": "number"
+            },
+            "library": {
+              "type": "number"
+            },
+            "node": {
+              "type": "number"
+            },
+            "program": {
+              "type": "number"
+            }
+          },
+          "type": "object"
+        },
+        "concurrent": {
+          "description": "Other requests ran while V8 sampled: their work is in the profile too.",
+          "type": "number"
+        },
+        "durationMs": {
+          "type": "number"
+        },
+        "hot": {
+          "description": "The functions that took the most time of their own, the most first.",
+          "items": {
+            "$ref": "#/definitions/CpuHotFunction"
+          },
+          "type": "array"
+        },
+        "intervalUs": {
+          "description": "The interval V8 was asked to sample at, in microseconds.",
+          "type": "number"
+        },
+        "nodes": {
+          "description": "The call tree, depth first: the root first, each node after its caller.",
+          "items": {
+            "$ref": "#/definitions/CpuNode"
+          },
+          "type": "array"
+        },
+        "samples": {
+          "type": "number"
+        },
+        "truncated": {
+          "description": "The smallest nodes were left out; their time is in their callers' totals.",
+          "type": "boolean"
+        },
+        "unavailable": {
+          "description": "Why there is no profile: another request was being profiled, or the runtime has no profiler.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "intervalUs",
+        "durationMs",
+        "samples",
+        "nodes",
+        "hot",
+        "categories"
+      ],
+      "type": "object"
+    },
+    "CpuHotFunction": {
+      "additionalProperties": false,
+      "description": "A function and the time spent in it, all its calls added up.",
+      "properties": {
+        "category": {
+          "$ref": "#/definitions/CpuCategory"
+        },
+        "file": {
+          "type": "string"
+        },
+        "line": {
+          "type": "number"
+        },
+        "name": {
+          "type": "string"
+        },
+        "selfMs": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "name",
+        "category",
+        "selfMs"
+      ],
+      "type": "object"
+    },
+    "CpuNode": {
+      "additionalProperties": false,
+      "description": "A function in the call tree of a CPU profile, at one place in the tree.",
+      "properties": {
+        "category": {
+          "$ref": "#/definitions/CpuCategory"
+        },
+        "file": {
+          "description": "The file of the function, relative to the project for its own code.",
+          "type": "string"
+        },
+        "line": {
+          "type": "number"
+        },
+        "name": {
+          "type": "string"
+        },
+        "parent": {
+          "description": "The index of the caller in `nodes`; -1 for the root.",
+          "type": "number"
+        },
+        "selfMs": {
+          "description": "Time spent in the function itself.",
+          "type": "number"
+        },
+        "totalMs": {
+          "description": "Time spent in the function and in what it called.",
+          "type": "number"
+        }
+      },
+      "required": [
+        "parent",
+        "name",
+        "category",
+        "selfMs",
+        "totalMs"
+      ],
+      "type": "object"
+    },
     "CustomAlertCode": {
       "description": "The code of an alert a custom collector raises: its name, a slash, its own code.",
       "type": "string"
@@ -2584,6 +2738,9 @@
         },
         "config": {
           "$ref": "#/definitions/ConfigCollector"
+        },
+        "cpu": {
+          "$ref": "#/definitions/CpuCollector"
         },
         "db": {
           "$ref": "#/definitions/DbCollector"

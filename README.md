@@ -74,6 +74,10 @@ rendered from a template and an e-mail.
 - **Panels:** those of the Symfony WebProfiler, for JavaScript backends:
   - request and response, timeline (with the middlewares, hooks, guards and interceptors of
     Express, Fastify and NestJS), exceptions, logs (console, pino, winston, bunyan);
+  - CPU, for a request sent with the `X-Apiprofiler-Cpu: 1` header or replayed with Replay with
+    CPU profile: V8 samples the process while it runs; the panel shows the time of your code, the
+    libraries, Node and the garbage collector, the hot functions with their line, and a flame graph
+    to zoom in, with a view of your code only;
   - database: PostgreSQL (pg and postgres.js), MySQL, MongoDB and Oracle drivers, SQLite
     (better-sqlite3 and `node:sqlite`), with Knex, Prisma, TypeORM, Sequelize, Drizzle or Mongoose over them, each query
     listed once, and N+1, duplicate and slow query detection;
@@ -151,11 +155,11 @@ rendered from a template and an e-mail.
   (`get_profile`) and a deterministic diagnosis (`diagnose`); `wait_for_profile` and
   `compare_profiles` prove the effect of a change. Two action tools, off by default, come with the
   `mcp: { actions: true }` option (or `APIPROFILER_MCP_ACTIONS=1`): `replay_request` sends a
-  recorded request again, without its cookies and authorization, and `explain_query` asks
-  for a query's plan without running it (PostgreSQL and MySQL through the application's `pg` or
-  `mysql2` pool, SQLite with EXPLAIN QUERY PLAN on the application's database); the database
-  panel then has an Explain button too, and the request panel a Replay button, which
-  links to the new profile and to the comparison of the two.
+  recorded request again, without its cookies and authorization (with `cpu: true`, its CPU
+  sampled), and `explain_query` asks for a query's plan without running it (PostgreSQL and MySQL
+  through the application's `pg` or `mysql2` pool, SQLite with EXPLAIN QUERY PLAN on the
+  application's database); the database panel then has an Explain button too, and the request
+  panel Replay buttons, which link to the new profile and to the comparison of the two.
 - **Already on OpenTelemetry?** When the project depends on an OpenTelemetry SDK (or Sentry, built
   on one), the profiler joins the application's tracer provider instead of registering its own: the
   application's exporters keep every span. `APIPROFILER_OTEL=own|attach|off` overrides the choice.
