@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -153,10 +154,16 @@ describe('the preload', () => {
     expect(profile.summary.counts.queries).toBe(0);
   });
 
-  it('leaves the connections of a pg.Pool out of the queries', async () => {
+  it('leaves the connections of a pg.Pool out of the queries, and gives each query its line', async () => {
     const profile = await read(storage, tokens['/pool']);
     const queries = (profile.collectors['db'] as DbCollector).queries;
     expect(queries.map((query) => query.statement)).toEqual(['SELECT 1 AS one', 'SELECT 2 AS two']);
+    // The pool runs a query once a client is free, out of the application's stack.
+    const source = readFileSync(APP, 'utf8').split('\n');
+    expect(queries.map((query) => [query.origin?.file, query.origin?.line])).toEqual([
+      [APP, source.findIndex((line) => line.includes("'SELECT 1 AS one'")) + 1],
+      [APP, source.findIndex((line) => line.includes("'SELECT 2 AS two'")) + 1],
+    ]);
     expect(profile.summary.alerts).not.toContain('duplicate-query');
     // Waiting for a connection is still database time in the timeline.
     expect(profile.spans.map((span) => span.name)).toContain('pg-pool.connect');

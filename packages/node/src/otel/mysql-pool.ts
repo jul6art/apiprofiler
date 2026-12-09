@@ -9,9 +9,7 @@ import {
   InstrumentationNodeModuleDefinition,
   InstrumentationNodeModuleFile,
 } from '@opentelemetry/instrumentation';
-import { callSite } from '../api.ts';
-import { getRuntime } from '../runtime.ts';
-import { withPendingQuery } from './spans.ts';
+import { withCallSite } from './pending.ts';
 
 /** The parts of a mysql2 pool and of its connections that the profiler uses. */
 interface MysqlConnection {
@@ -78,17 +76,10 @@ export function watchPool(Pool: unknown): void {
     const run = prototype[name];
     if (typeof run !== 'function') continue;
     const watched = function (this: unknown, ...args: unknown[]): unknown {
-      const runtime = getRuntime();
-      if (runtime?.currentProfile() === undefined)
-        return (run as (...rest: unknown[]) => unknown).apply(this, args);
-      const origin = callSite(runtime, watched);
-      const params = valuesOf(args);
-      const pending = withPendingQuery(context.active(), {
-        ...(origin === undefined ? {} : { origin }),
-        ...(params === undefined ? {} : { params }),
-      });
-      return context.with(pending, () =>
-        (run as (...rest: unknown[]) => unknown).apply(this, args),
+      return withCallSite(
+        watched,
+        () => (run as (...rest: unknown[]) => unknown).apply(this, args),
+        () => valuesOf(args),
       );
     };
     prototype[name] = watched;

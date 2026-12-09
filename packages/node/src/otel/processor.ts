@@ -107,8 +107,9 @@ export class ProfileSpanProcessor implements SpanProcessor {
       const parentId = parentSpanId(span);
       const query = profile.profile !== null && categoryOf(span) === 'db' && !isConnection(span);
       const pending = query ? takePendingQuery(parentContext) : undefined;
+      // A connection's span has no line to give: walking the stack for it is time lost.
       let origin =
-        profile.profile !== null && dbSystem(span.attributes) !== undefined
+        profile.profile !== null && dbSystem(span.attributes) !== undefined && !isConnection(span)
           ? (originOf(span.attributes) ?? pending?.origin ?? callSite(this.#runtime, this.onStart))
           : undefined;
       if (query) {

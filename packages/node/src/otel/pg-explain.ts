@@ -6,6 +6,7 @@ import {
   InstrumentationBase,
   InstrumentationNodeModuleDefinition,
 } from '@opentelemetry/instrumentation';
+import { withCallSite } from './pending.ts';
 
 /** The parts of a pg pool and of its clients that EXPLAIN uses. */
 interface PgClient {
@@ -24,6 +25,9 @@ const WATCHED = Symbol('apiprofiler.watched');
  * Keeps a reference to the pg pool the application uses last, for EXPLAIN: a pool gives a client
  * of its own, outside the application's transactions. A bare `pg.Client` is not used, since a
  * failing EXPLAIN would abort the transaction it may be in.
+ *
+ * `pool.query()` runs its query once a client is free, out of the application's stack: the call
+ * gives its line to the query's span.
  */
 export class PgPoolInstrumentation extends InstrumentationBase<InstrumentationConfig> {
   constructor() {
@@ -49,6 +53,14 @@ export class PgPoolInstrumentation extends InstrumentationBase<InstrumentationCo
             };
             Object.defineProperty(watched, WATCHED, { value: true });
             prototype['connect'] = watched;
+            const query = prototype['query'];
+            if (typeof query !== 'function') continue;
+            const located = function (this: PgPool, ...args: unknown[]): unknown {
+              return withCallSite(located, () =>
+                (query as (...rest: unknown[]) => unknown).apply(this, args),
+              );
+            };
+            prototype['query'] = located;
           }
           return moduleExports;
         },
