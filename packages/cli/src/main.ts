@@ -11,7 +11,7 @@ import {
 import { dev, run } from './dev.ts';
 import { importProfiles } from './import.ts';
 import type { Plan } from './init.ts';
-import { detectProject, diffOf, planInit, projectFiles } from './init.ts';
+import { detectProject, diffOf, planInit, projectFiles, usesKoa } from './init.ts';
 
 const VERSION = (
   JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as {
@@ -100,7 +100,12 @@ async function init(options: readonly string[]): Promise<number> {
   }
   const plan = planInit(project, projectFiles(root));
   const skipInstall = options.includes('--skip-install');
-  print(project.framework, project.manager, plan, skipInstall);
+  print(
+    project.framework ?? (usesKoa(project.manifest) ? 'koa, through the preload' : undefined),
+    project.manager,
+    plan,
+    skipInstall,
+  );
 
   if (plan.changes.length === 0 && (skipInstall || plan.install.length === 0)) {
     process.stdout.write('\nNothing to change: the project is already set up.\n');

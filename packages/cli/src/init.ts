@@ -128,6 +128,13 @@ const PACKAGES: Readonly<Record<Framework, string>> = {
   hono: '@apiprofiler/hono',
 };
 
+/** Koa, which the preload profiles without an adapter. */
+export function usesKoa(manifest: Manifest): boolean {
+  return (
+    manifest.dependencies?.['koa'] !== undefined || manifest.devDependencies?.['koa'] !== undefined
+  );
+}
+
 /** The changes `init` proposes, computed from the files; nothing is written here. */
 export function planInit(project: Project, files: ProjectFiles): Plan {
   const read = files.read;
@@ -137,7 +144,9 @@ export function planInit(project: Project, files: ProjectFiles): Plan {
 
   if (framework === undefined) {
     notes.push(
-      'No Express, Fastify, NestJS or Hono in package.json: the profiler runs in generic mode (any node:http server), with its UI on http://127.0.0.1:7357/_profiler.',
+      usesKoa(manifest)
+        ? 'Koa needs no adapter: the preload profiles it (the route of @koa/router, the middlewares in the timeline), with the UI on http://127.0.0.1:7357/_profiler.'
+        : 'No Express, Fastify, NestJS or Hono in package.json: the profiler runs in generic mode (any node:http server), with its UI on http://127.0.0.1:7357/_profiler.',
     );
   } else {
     const change = adapterChange(framework, manifest, read);
@@ -222,7 +231,8 @@ function addAfterCreation(
   manifest: Manifest,
 ): string | undefined {
   const match = CREATION[framework].exec(source);
-  if (match === null) return undefined;
+  if (match === null)
+    return framework === 'fastify' ? addToFastifyPlugin(source, path, manifest) : undefined;
   const variable = match[1] as string;
   const end = statementEnd(source, match.index + match[0].length - 1);
   const lineStart = source.lastIndexOf('\n', match.index) + 1;
@@ -231,6 +241,22 @@ function addAfterCreation(
     framework === 'fastify' ? `${variable}.register(profiler);` : `${variable}.use(profiler());`;
   const withLine = `${source.slice(0, end)}\n${indent}${line}${source.slice(end)}`;
   return addImport(withLine, importLine(framework, isCommonJs(source, path, manifest)));
+}
+
+/**
+ * A project of fastify-cli creates no Fastify instance: its app.js exports the root plugin,
+ * `module.exports = async function (fastify, opts) {` (or `export default`), which fastify start
+ * loads. The adapter is registered first in it, so that every route it loads is profiled.
+ */
+const FASTIFY_PLUGIN =
+  /(?:module\.exports\s*=|export\s+default)\s*async\s+function\s*\w*\s*\(\s*(\w+)[^)]*\)\s*(?::\s*[^{]+)?\{/;
+
+function addToFastifyPlugin(source: string, path: string, manifest: Manifest): string | undefined {
+  const match = FASTIFY_PLUGIN.exec(source);
+  if (match === null) return undefined;
+  const at = match.index + match[0].length;
+  const withLine = `${source.slice(0, at)}\n  ${match[1] as string}.register(profiler);${source.slice(at)}`;
+  return addImport(withLine, importLine('fastify', isCommonJs(source, path, manifest)));
 }
 
 function addToNestModule(source: string): string | undefined {
@@ -283,13 +309,32 @@ function isCommonJs(source: string, path: string, manifest: Manifest): boolean {
   return /\brequire\(/.test(source) || (path.endsWith('.js') && manifest.type !== 'module');
 }
 
-// The comments, imports and requires at the top of a file.
-const PREAMBLE =
-  /^(?:#![^\n]*\n)?(?:\s*(?:\/\/[^\n]*|\/\*[\s\S]*?\*\/|['"]use strict['"];?|import\s[^;'"]*?from\s*['"][^'"\n]+['"];?|import\s*['"][^'"\n]+['"];?|(?:const|let|var)\s[^;\n=]*=\s*require\(\s*['"][^'"\n]+['"]\s*\)[^;\n]*;?))*/;
+// The pieces of the top of a file, one at a time: a comment, or an import, a require or 'use strict'.
+const COMMENT = /\s*(?:\/\/[^\n]*|\/\*[\s\S]*?\*\/)/y;
+const STATEMENT =
+  /\s*(?:['"]use strict['"];?|import\s[^;'"]*?from\s*['"][^'"\n]+['"];?|import\s*['"][^'"\n]+['"];?|(?:const|let|var)\s[^;\n=]*=\s*require\(\s*['"][^'"\n]+['"]\s*\)[^;\n]*;?)/y;
 
-/** Adds an import after the imports and requires at the top of a file. */
+/**
+ * Adds an import after the imports and requires at the top of a file: after the last of them, so
+ * that a comment above the code that follows stays with it; after the leading comments (a
+ * licence) when there is none.
+ */
 function addImport(source: string, statement: string): string {
-  const end = PREAMBLE.exec(source)?.[0].length ?? 0;
+  let at = source.startsWith('#!') ? source.indexOf('\n') + 1 : 0;
+  let afterComments = at;
+  let afterStatements = -1;
+  for (;;) {
+    COMMENT.lastIndex = at;
+    STATEMENT.lastIndex = at;
+    if (STATEMENT.test(source)) {
+      at = STATEMENT.lastIndex;
+      afterStatements = at;
+    } else if (COMMENT.test(source)) {
+      at = COMMENT.lastIndex;
+      if (afterStatements === -1) afterComments = at;
+    } else break;
+  }
+  const end = afterStatements === -1 ? afterComments : afterStatements;
   if (end === 0) return `${statement}\n${source}`;
   return `${source.slice(0, end)}\n${statement}${source.slice(end)}`;
 }

@@ -154,6 +154,75 @@ describe('apiprofiler init', () => {
     });
   });
 
+  it('tells a Koa project that the preload profiles it without an adapter', () => {
+    const plan = planInit(
+      project({ type: 'module', dependencies: { koa: '^3' }, scripts: { dev: 'node server.js' } }),
+      files({ 'server.js': "import Koa from 'koa';\nconst app = new Koa();\n" }),
+    );
+    expect(plan.notes[0]).toMatch(/^Koa needs no adapter: the preload profiles it/);
+    expect(plan.changes.map((change) => change.path)).toEqual([
+      'package.json',
+      '.gitignore',
+      '.mcp.json',
+    ]);
+  });
+
+  it('registers the adapter first in the root plugin of a fastify-cli project', () => {
+    const source = [
+      "'use strict'",
+      '',
+      "const path = require('node:path')",
+      "const AutoLoad = require('@fastify/autoload')",
+      '',
+      '// Pass --options via CLI arguments in command to enable these options.',
+      'const options = {}',
+      '',
+      'module.exports = async function (fastify, opts) {',
+      '  // Place here your custom code!',
+      "  fastify.register(AutoLoad, { dir: path.join(__dirname, 'routes') })",
+      '}',
+    ].join('\n');
+    const plan = planInit(
+      project({
+        dependencies: { fastify: '^5', 'fastify-cli': '^7' },
+        scripts: {
+          start: 'fastify start -l info app.js',
+          dev: 'fastify start -w -l info -P app.js',
+        },
+      }),
+      files({ 'app.js': source }),
+    );
+    expect(changed(plan, 'app.js')).toBe(
+      [
+        "'use strict'",
+        '',
+        "const path = require('node:path')",
+        "const AutoLoad = require('@fastify/autoload')",
+        "const { profiler } = require('@apiprofiler/fastify');",
+        '',
+        '// Pass --options via CLI arguments in command to enable these options.',
+        'const options = {}',
+        '',
+        'module.exports = async function (fastify, opts) {',
+        '  fastify.register(profiler);',
+        '  // Place here your custom code!',
+        "  fastify.register(AutoLoad, { dir: path.join(__dirname, 'routes') })",
+        '}',
+      ].join('\n'),
+    );
+    // Its ES module form, typed.
+    const typed = planInit(
+      project({ type: 'module', dependencies: { fastify: '^5' } }),
+      files({
+        'app.ts':
+          "import AutoLoad from '@fastify/autoload'\n\nexport default async function app (fastify: FastifyInstance, opts: object): Promise<void> {\n  fastify.register(AutoLoad, {})\n}\n",
+      }),
+    );
+    expect(changed(typed, 'app.ts')).toBe(
+      "import AutoLoad from '@fastify/autoload'\nimport profiler from '@apiprofiler/fastify';\n\nexport default async function app (fastify: FastifyInstance, opts: object): Promise<void> {\n  fastify.register(profiler);\n  fastify.register(AutoLoad, {})\n}\n",
+    );
+  });
+
   it('adds an imports list to a NestJS module that has none', () => {
     const plan = planInit(
       project({ dependencies: { '@nestjs/core': '^11' } }),
