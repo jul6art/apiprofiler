@@ -1,7 +1,7 @@
 {
   "name": "@apiprofiler/monorepo",
   "private": true,
-  "description": "A per-request profiler for JavaScript backends (Express, Fastify, NestJS, Hono), with a toolbar, a web UI and an MCP server. Work in progress.",
+  "description": "A per-request profiler for JavaScript backends (Express, Fastify, NestJS, Hono), with a toolbar, a web UI and an MCP server.",
   "homepage": "https://github.com/jul6art/apiprofiler#readme",
   "repository": {
     "type": "git",
