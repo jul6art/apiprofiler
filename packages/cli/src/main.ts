@@ -1,8 +1,13 @@
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { createInterface } from 'node:readline/promises';
-import { FileStorage, findProjectRoot, resolveProfileDirectory } from '@apiprofiler/core';
+import {
+  FileStorage,
+  findProjectRoot,
+  isProfileToken,
+  resolveProfileDirectory,
+} from '@apiprofiler/core';
 import { dev, run } from './dev.ts';
 import { importProfiles } from './import.ts';
 import type { Plan } from './init.ts';
@@ -20,6 +25,9 @@ Usage:
   apiprofiler init [--yes] [--skip-install]   Set the project up: adapter, dev script, .gitignore, MCP server
   apiprofiler dev -- <command>               Run a command with the profiler preloaded
   apiprofiler run -- <command>               Profile a command as a whole (script, migration, job)
+  apiprofiler open [<token>|latest] [--port <port>] [--no-browser]
+                                             Serve the profiles of .apiprofiler/ and open the UI,
+                                             even when the application is stopped
   apiprofiler import <file.json>…            Put profile files (a profiler's Download) in .apiprofiler/
   apiprofiler mcp [--dir <folder>] [--actions]
                                              Serve the profiles to a coding agent over stdio;
@@ -51,6 +59,8 @@ export async function main(argv: readonly string[]): Promise<number> {
     }
     case 'init':
       return init(rest);
+    case 'open':
+      return open(rest);
     case 'import': {
       if (rest.length === 0) {
         process.stderr.write('Give the profile files to import: apiprofiler import <file.json>…\n');
@@ -157,6 +167,52 @@ function print(
     for (const command of plan.install) out.write(`  ${command.join(' ')}\n`);
   }
   for (const note of plan.notes) out.write(`\nNote: ${note}\n`);
+}
+
+/**
+ * Serves the profiles of the project's folder, the UI and the MCP server, on 127.0.0.1, and opens
+ * the UI in the browser, on a profile when one is named; until Ctrl+C.
+ */
+async function open(args: readonly string[]): Promise<number> {
+  const portOption = optionValue(args, '--port');
+  const target = args.find((arg, index) => !arg.startsWith('--') && args[index - 1] !== '--port');
+  if (target !== undefined && target !== 'latest' && !isProfileToken(target)) {
+    process.stderr.write(`Not a profile token: ${target}. Give a token, or latest.
+`);
+    return 2;
+  }
+  const port = portOption === undefined ? undefined : Number(portOption);
+  if (port !== undefined && (!Number.isInteger(port) || port < 0 || port > 65_535)) {
+    process.stderr.write(`Not a port: ${portOption}.
+`);
+    return 2;
+  }
+  const directory = resolveProfileDirectory();
+  const { serveProfiles } = await import('@apiprofiler/node');
+  const served = await serveProfiles({ directory, ...(port === undefined ? {} : { port }) });
+  const url = target === undefined ? served.url : `${served.url}/${target}`;
+  process.stdout.write(`The profiles of ${directory}, on ${url} (Ctrl+C to stop).\n`);
+  if (!args.includes('--no-browser')) openBrowser(url);
+  return await new Promise<number>(() => {
+    // Serves until the process is stopped.
+  });
+}
+
+/** Opens a URL in the default browser; says where to go when there is none. */
+function openBrowser(url: string): void {
+  const [command, ...args] =
+    process.platform === 'darwin'
+      ? ['open', url]
+      : process.platform === 'win32'
+        ? ['cmd', '/c', 'start', '""', url]
+        : ['xdg-open', url];
+  try {
+    const child = spawn(command as string, args, { stdio: 'ignore', detached: true });
+    child.on('error', () => process.stdout.write(`Open ${url} in a browser.\n`));
+    child.unref();
+  } catch {
+    process.stdout.write(`Open ${url} in a browser.\n`);
+  }
 }
 
 function optionValue(options: readonly string[], name: string): string | undefined {

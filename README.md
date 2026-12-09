@@ -134,6 +134,8 @@ rendered from a template and an e-mail.
 - **Share a profile:** Download gives a profile as a JSON file, masked as it was written, to attach
   to a bug report; Open a file, on the list, shows one without its server, and
   `npx apiprofiler import <file.json>` puts it in `.apiprofiler/`, where the MCP server reads it.
+- **The application stopped?** `npx apiprofiler open [<token>|latest]` serves the profiles of
+  `.apiprofiler/`, the UI and the MCP server, on 127.0.0.1, and opens the UI in the browser.
 - **Commands, jobs and schedules:** `npx apiprofiler run -- node scripts/migrate.js` profiles a
   script, a migration or a job as a whole, with its exit code. A job a BullMQ worker processes gets
   a profile of its own, linked to the request that queued it; RabbitMQ and Kafka consumers get a
@@ -183,7 +185,7 @@ rendered from a template and an e-mail.
 | `@apiprofiler/express`, `/fastify`, `/nestjs`, `/hono` | Framework adapters, all passing one test suite                              | built  |
 | `@apiprofiler/ui`                                      | Web UI, precompiled, served locally                                         | built  |
 | `@apiprofiler/mcp`                                     | MCP server, over HTTP and stdio                                             | built  |
-| `@apiprofiler/cli`                                     | The `apiprofiler` command: `init`, `dev`, `run`, `mcp`, `import`            | built  |
+| `@apiprofiler/cli`                                     | The `apiprofiler` command: `init`, `dev`, `run`, `open`, `mcp`, `import`    | built  |
 | `@apiprofiler/create`                                  | `npm init @apiprofiler`                                                     | built  |
 | `@apiprofiler/vite`                                    | Toolbar for frontends served by Vite                                        | built  |
 

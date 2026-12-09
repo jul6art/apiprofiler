@@ -22,6 +22,8 @@ export { expressRoutes } from './routes.ts';
 export type { Mode, SpanHooks } from './runtime.ts';
 export { getRuntime, Runtime, start } from './runtime.ts';
 export { shapeOf, sizeOf, watchExpressJson } from './serializer.ts';
+export type { ServedProfiles, ServeOptions } from './serve.ts';
+export { serveProfiles } from './serve.ts';
 export type { HandlerContext, ProfilerHandler } from './server.ts';
 export {
   ensureLocalServer,
