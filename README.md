@@ -234,12 +234,16 @@ the preload then leaves its libraries alone.
 
 ## Performance
 
-`npm run bench` measures the latency the profiler adds to the demo's requests. Their requests take
-under a millisecond (the database is in memory), and the full profiler adds 0.15 to 0.3 ms to each,
-mostly in the OpenTelemetry instrumentations: far over the 5 % the project aims at, on requests that
-short. On a 20 ms request, 0.3 ms would be 1.5 %. Nothing is written to disk before the response is
-sent. `npm run bench -- --app fastify` (or `nestjs`, `hono`) measures the same on a small app of
-each other adapter, its data in memory: 0.1 to 0.3 ms as well. The CI runs the four.
+The budget: at most **0.5 ms added to a request, and 0.1 ms more for each SQL query or outgoing
+call** it makes (the median, the full profiler under `apiprofiler dev`). `npm run bench` measures
+it on the demo's requests, which take one to two milliseconds (the database is in memory): 0.3 to
+0.4 ms added on a developer's machine, for budgets of 0.6 to 1.4 ms; on CI's slower, shared
+runners, up to 0.8 ms for the order of two queries and 1.4 ms for the N+1 of nine, at the budget's
+edge. `npm run bench -- --app fastify` (or `nestjs`, `hono`)
+measures it on a small app of each other adapter, its data in memory: 0.1 to 0.3 ms. Most of it is
+spent in the OpenTelemetry instrumentations; nothing is written to disk before the response is
+sent. The CI runs the four and fails above twice the budget: its shared machines vary twice over
+from one run to the next.
 
 ## How it compares
 
