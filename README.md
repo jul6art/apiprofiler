@@ -23,10 +23,10 @@ UI; coding agents read the same profiles through an MCP server.
 
 ## Status
 
-**1.1.0 on npm.** 1.1 adds the LLM calls, CPU, translation, serializer, workflow, migrations,
-notifier and realtime panels, panels of your own, SQLite, postgres.js and Koa, and Hono, Express and
-Fastify under Bun and Deno. At the root of a project on Express, Fastify, NestJS, Hono or plain
-`node:http`:
+**1.2.0 on npm.** 1.2 adds SQL and outgoing calls under Bun and Deno, a SQLite storage, Oracle,
+cron jobs' profiles, `apiprofiler open`, the session, a faster profiler with an absolute latency
+budget, and the fixes of a round of testing in projects made by each framework's generator. At the
+root of a project on Express, Fastify, NestJS, Hono or plain `node:http`:
 
 ```shell
 npm init @apiprofiler
