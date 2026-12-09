@@ -321,9 +321,21 @@ describe('Recorder', () => {
       new Error('twice'),
     );
     profile.addException({ name: 'Error', message: 'twice', stack: 'b', frames, source: 'span' });
+    // A string thrown: named string by the adapter, Error by the span's exception event.
+    profile.addException(
+      { name: 'string', message: 'plain', stack: '', frames: [], source: 'handler' },
+      'plain',
+    );
+    profile.addException({
+      name: 'Error',
+      message: 'plain',
+      stack: '',
+      frames: [],
+      source: 'span',
+    });
     profile.end();
     await recorder.flush();
-    expect((await storage.read(profile.token))?.summary.counts.exceptions).toBe(1);
+    expect((await storage.read(profile.token))?.summary.counts.exceptions).toBe(2);
   });
 
   it('counts as overhead only the time spent before the response, above a floor', async () => {

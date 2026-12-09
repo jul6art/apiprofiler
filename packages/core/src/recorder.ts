@@ -982,8 +982,10 @@ export class ActiveProfile {
         if (this.#seenErrors.has(error)) return;
         this.#seenErrors.add(error);
       }
+      // Without the name: a value thrown that is not an Error is named after its type by an
+      // adapter, and Error by OpenTelemetry's exception event.
       const frame = record.frames[0];
-      const key = `${record.name}: ${record.message} @ ${frame?.file ?? ''}:${frame?.line ?? ''}`;
+      const key = `${record.message} @ ${frame?.file ?? ''}:${frame?.line ?? ''}`;
       if (this.#seenErrorKeys.has(key)) return;
       this.#seenErrorKeys.add(key);
       if (!this.#hasRoom('exception', this.#errors.length, this.#recorder.limits.exceptions))

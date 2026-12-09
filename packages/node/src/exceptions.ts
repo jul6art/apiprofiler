@@ -17,12 +17,15 @@ export function describeError(
   isInternal: (file: string) => boolean,
   depth = 0,
 ): ExceptionDetails {
-  const isError = error instanceof Error;
-  const name = isError ? error.name : typeof error;
-  const message = isError ? error.message : safeString(error);
-  const stack = isError ? (error.stack ?? '') : '';
-  const code = isError ? (error as { code?: unknown }).code : undefined;
-  const cause = isError ? error.cause : undefined;
+  // An error of another realm (vm, Jest's test environments) is no instanceof this one's Error.
+  const isError =
+    error instanceof Error || Object.prototype.toString.call(error) === '[object Error]';
+  const fields = (isError ? error : {}) as Partial<Error> & { code?: unknown };
+  const name = isError ? String(fields.name ?? 'Error') : typeof error;
+  const message = isError ? String(fields.message ?? '') : safeString(error);
+  const stack = isError && typeof fields.stack === 'string' ? fields.stack : '';
+  const code = fields.code;
+  const cause = fields.cause;
   return {
     name,
     message,
