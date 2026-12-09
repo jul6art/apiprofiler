@@ -72,10 +72,34 @@ describe('apiprofiler dev under Bun and Deno', () => {
     ]);
     expect(runtimeArgs('deno', ['task', 'dev'], '/r.js')).toEqual(['task', 'dev']);
     expect(runtimeArgs('node', ['server.js'], '/r.js')).toEqual(['server.js']);
+    expect(runtimeArgs('fastify', ['start', 'app.js'], '/r.js')).toEqual(['start', 'app.js']);
     expect(runtimeArgs('bun', ['--preload', 'x.js', 'a.ts'], '/r.js')).toEqual([
       '--preload',
       'x.js',
       'a.ts',
+    ]);
+  });
+});
+
+describe('apiprofiler dev -- fastify start -w', () => {
+  it('keeps the profiles out of what fastify-cli watches, its own list kept', () => {
+    expect(runtimeArgs('fastify', ['start', '-w', '-l', 'info', '-P', 'app.js'])).toEqual([
+      'start',
+      '-w',
+      '-l',
+      'info',
+      '-P',
+      'app.js',
+      '--ignore-watch=.apiprofiler',
+    ]);
+    expect(runtimeArgs('fastify', ['start', '--watch', '--ignore-watch', 'tmp', 'app.js'])).toEqual(
+      ['start', '--watch', '--ignore-watch', 'tmp .apiprofiler', 'app.js'],
+    );
+    expect(runtimeArgs('fastify', ['start', '-w', '--ignore-watch=tmp', 'app.js'])).toEqual([
+      'start',
+      '-w',
+      '--ignore-watch=tmp .apiprofiler',
+      'app.js',
     ]);
   });
 });

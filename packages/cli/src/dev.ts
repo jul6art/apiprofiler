@@ -10,9 +10,12 @@ export function preloadOptions(
 }
 
 /**
- * The arguments of a Bun or Deno command with the preload added: they read no NODE_OPTIONS.
- * `bun app.ts`, `bun run app.ts`, `bun --watch app.ts` get `--preload`; `deno run` and `deno
- * serve` get it after their subcommand. Any other command is left as it is.
+ * The arguments of a command, with what it needs to run under the profiler:
+ * - Bun and Deno read no NODE_OPTIONS: `bun app.ts`, `bun run app.ts`, `bun --watch app.ts` get
+ *   `--preload`; `deno run` and `deno serve` get it after their subcommand;
+ * - `fastify start -w` watches the whole project and restarts on any change: it would restart on
+ *   each profile written, so `.apiprofiler` joins its `--ignore-watch` list.
+ * Any other command is left as it is.
  */
 export function runtimeArgs(
   file: string,
@@ -25,7 +28,24 @@ export function runtimeArgs(
   const [subcommand, ...rest] = args;
   if (name === 'deno' && (subcommand === 'run' || subcommand === 'serve'))
     return [subcommand, '--preload', register, ...rest];
+  if (
+    name === 'fastify' &&
+    subcommand === 'start' &&
+    rest.some((arg) => arg === '-w' || arg === '--watch')
+  )
+    return [subcommand, ...ignoreProfiles(rest)];
   return [...args];
+}
+
+/** fastify-cli's `--ignore-watch`, added to its defaults, with the profiles' folder in it. */
+function ignoreProfiles(args: readonly string[]): string[] {
+  const at = args.findIndex((arg) => arg === '--ignore-watch' || arg.startsWith('--ignore-watch='));
+  if (at === -1) return [...args, '--ignore-watch=.apiprofiler'];
+  const updated = [...args];
+  const option = args[at] as string;
+  if (option.includes('=')) updated[at] = `${option} .apiprofiler`;
+  else if (at + 1 < args.length) updated[at + 1] = `${args[at + 1] as string} .apiprofiler`;
+  return updated;
 }
 
 /** NODE_OPTIONS with the preload added once, keeping what was there. */
