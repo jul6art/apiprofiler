@@ -118,10 +118,13 @@ const plugin: FastifyPluginAsync<ProfilerOptions> = async (fastify, options) => 
     return payload;
   });
 
-  // Authentication plugins put the user on Fastify's request, not on Node's.
+  // Authentication and session plugins put the user and the session (@fastify/session,
+  // @fastify/secure-session) on Fastify's request, not on Node's.
   fastify.addHook('onResponse', async (request) => {
-    const user = (request as { user?: unknown }).user;
-    if (user !== undefined) profileOfRequest(request.raw)?.setUser(user);
+    const profile = profileOfRequest(request.raw);
+    const { user, session } = request as { user?: unknown; session?: unknown };
+    if (user !== undefined) profile?.setUser(user);
+    if (session !== undefined) profile?.setSession(plainSession(session));
   });
 
   fastify.addHook('onError', async (request, _reply, error) => {
@@ -242,4 +245,18 @@ function watchReplyViews(runtime: Runtime, reply: FastifyReply): void {
 
 function keysOf(value: unknown): string[] {
   return typeof value === 'object' && value !== null ? Object.keys(value) : [];
+}
+
+/**
+ * The values of a Fastify session: @fastify/secure-session keeps them behind `data()`, the
+ * others as the session's own properties.
+ */
+function plainSession(session: unknown): unknown {
+  const data = (session as { data?: unknown }).data;
+  if (typeof data !== 'function') return session;
+  try {
+    return (data as () => unknown).call(session) ?? session;
+  } catch {
+    return session;
+  }
 }

@@ -46,6 +46,7 @@ import type {
   SecurityCollector,
   SerializationRecord,
   SerializerCollector,
+  SessionRecord,
   TranslationCollector,
   TranslationRecord,
   ValidationCollector,
@@ -623,6 +624,7 @@ export class ActiveProfile {
   /** Exit code of a command profile. */
   exitCode: number | undefined;
   #user: Pick<SecurityCollector, 'label' | 'roles' | 'user'> | undefined;
+  #session: SessionRecord | undefined;
   readonly #guards: GuardDecision[] = [];
   readonly #strategies: string[] = [];
 
@@ -731,6 +733,27 @@ export class ActiveProfile {
   }
 
   /** The user the request was made as: a short label, the roles, the object redacted. */
+  /**
+   * The session as the request left it: its own values, but its id, the cookie's settings and the
+   * methods. Values under sensitive keys are masked.
+   */
+  setSession(session: unknown): void {
+    this.#record(() => {
+      if (typeof session !== 'object' || session === null) return;
+      const entries = Object.entries(session).filter(
+        ([key, value]) =>
+          !SESSION_INTERNALS.has(key) && !key.startsWith('__') && typeof value !== 'function',
+      );
+      this.#session = {
+        keys: entries.map(([key]) => key).slice(0, 200),
+        data: serialize(Object.fromEntries(entries), {
+          isSensitiveKey: this.#recorder.redactor.isSensitiveKey,
+          maxDepth: 4,
+        }),
+      };
+    });
+  }
+
   setUser(user: unknown): void {
     this.#record(() => {
       if (user === undefined || user === null || user === false) return;
@@ -1265,6 +1288,7 @@ export class ActiveProfile {
         ...(this.handler === undefined ? {} : { handler: this.handler }),
         ...(this.#params === undefined ? {} : { params: this.#params }),
         ...(this.#response === undefined ? {} : { response: this.#response }),
+        ...(this.#session === undefined ? {} : { session: this.#session }),
       };
       collectors['request'] = request;
     }
@@ -1619,6 +1643,12 @@ export class ActiveProfile {
     }
   }
 }
+
+/**
+ * A session's own keys that are not the application's values: its id, a credential, above all.
+ * Keys starting with `__` are a library's too (@fastify/session's metadata).
+ */
+const SESSION_INTERNALS = new Set(['cookie', 'id', 'sid', 'sessionId', 'encryptedSessionId']);
 
 /** V8's heap in use: `process.memoryUsage()` would also read the resident size, from /proc on Linux. */
 function heapUsed(): number {

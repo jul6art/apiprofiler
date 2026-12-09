@@ -45,5 +45,9 @@
   },
   "publishConfig": {
     "access": "public"
+  },
+  "devDependencies": {
+    "@fastify/cookie": "^11.1.5",
+    "@fastify/session": "^11.2.1"
   }
 }

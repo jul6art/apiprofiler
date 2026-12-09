@@ -45,6 +45,14 @@ export interface RequestCollector {
     /** The client went away before the response was complete. */
     readonly aborted?: boolean;
   };
+  /** The session, as the request left it (express-session, @fastify/session). */
+  readonly session?: SessionRecord;
+}
+
+/** The values of a session, masked as bodies are; its id, a credential, is never kept. */
+export interface SessionRecord {
+  readonly keys: readonly string[];
+  readonly data: SerializedValue;
 }
 
 export interface QueryRecord {

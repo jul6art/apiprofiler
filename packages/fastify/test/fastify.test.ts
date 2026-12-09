@@ -1,7 +1,10 @@
 import { fileURLToPath } from 'node:url';
+import type { RequestCollector } from '@apiprofiler/core';
 import { MemoryStorage } from '@apiprofiler/core';
 import { getRuntime } from '@apiprofiler/node';
 import { adapterSuite } from '@apiprofiler/test-suite';
+import fastifyCookie from '@fastify/cookie';
+import fastifySession from '@fastify/session';
 import fastifyView from '@fastify/view';
 import { Eta } from 'eta';
 import Fastify from 'fastify';
@@ -94,6 +97,39 @@ describe('fastify serialization', () => {
           },
         ],
       });
+    } finally {
+      await app.close();
+      await getRuntime()?.stop();
+    }
+  });
+});
+
+describe('fastify session', () => {
+  it("shows the session's values in the request panel, never its id", async () => {
+    const storage = new MemoryStorage();
+    const app = Fastify();
+    await app.register(profiler, { storage, port: 0 });
+    await app.register(fastifyCookie);
+    await app.register(fastifySession, {
+      secret: 'a secret of at least thirty-two characters',
+      cookie: { secure: false },
+    });
+    app.get('/cart', async (request) => {
+      const values = request.session as unknown as { set(key: string, value: unknown): void };
+      values.set('cart', ['book']);
+      values.set('csrfToken', 'tok-123');
+      return 'ok';
+    });
+    try {
+      const response = await app.inject({ method: 'GET', url: '/cart' });
+      const profile = await profileOf(response, { storage });
+      const { session } = profile.collectors['request'] as RequestCollector;
+      expect(session?.keys).toEqual(['cart', 'csrfToken']);
+      expect(JSON.stringify(session?.data)).toContain('book');
+      expect(JSON.stringify(session?.data)).not.toContain('tok-123');
+      const id = /sessionId=([^;]+)/.exec(String(response.headers['set-cookie']))?.[1] ?? '';
+      expect(id).not.toBe('');
+      expect(JSON.stringify(profile)).not.toContain(decodeURIComponent(id).split('.')[0]);
     } finally {
       await app.close();
       await getRuntime()?.stop();

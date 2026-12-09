@@ -113,6 +113,9 @@ function openRequestProfile(
       profile.routes = runtime.routes?.();
       try {
         profile.setUser(runtime.options.getUser(request));
+        // express-session's, on the request itself (Express, NestJS on Express).
+        const session = (request as { session?: unknown }).session;
+        if (session !== undefined) profile.setSession(session);
       } catch (error) {
         runtime.reportError(error);
       }

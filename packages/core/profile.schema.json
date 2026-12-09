@@ -1925,6 +1925,10 @@
         "route": {
           "type": "string"
         },
+        "session": {
+          "$ref": "#/definitions/SessionRecord",
+          "description": "The session, as the request left it (express-session,"
+        },
         "url": {
           "type": "string"
         }
@@ -2421,6 +2425,26 @@
       },
       "required": [
         "serializations"
+      ],
+      "type": "object"
+    },
+    "SessionRecord": {
+      "additionalProperties": false,
+      "description": "The values of a session, masked as bodies are; its id, a credential, is never kept.",
+      "properties": {
+        "data": {
+          "$ref": "#/definitions/SerializedValue"
+        },
+        "keys": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "keys",
+        "data"
       ],
       "type": "object"
     },

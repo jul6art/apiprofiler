@@ -838,6 +838,15 @@ function requestPanel(request: RequestCollector, token: string, canReplay: boole
             h('span', { class: 'muted' }, ' (values are never stored)'),
           ),
         ),
+    request.session === undefined
+      ? null
+      : section(
+          'Session',
+          request.session.keys.length === 0
+            ? none('The session holds no value.')
+            : h('div', { class: 'card-body' }, valueTree(request.session.data)),
+          h('p', { class: 'muted' }, 'As the request left it; its id is never stored.'),
+        ),
     request.body === undefined ? null : section('Request body', body(request.body)),
     response === undefined
       ? section('Response', none('The response was not seen.'))

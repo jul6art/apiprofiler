@@ -55,6 +55,7 @@ export type {
   SecurityCollector,
   SerializationRecord,
   SerializerCollector,
+  SessionRecord,
   StackFrame,
   TranslationCollector,
   TranslationRecord,

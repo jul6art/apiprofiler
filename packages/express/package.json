@@ -44,5 +44,9 @@
   },
   "publishConfig": {
     "access": "public"
+  },
+  "devDependencies": {
+    "@types/express-session": "^1.19.0",
+    "express-session": "^1.19.0"
   }
 }

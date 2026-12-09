@@ -74,8 +74,9 @@ rendered from a template and an e-mail.
   language models in the network panel of the browser (`serverTiming: false` to leave it out).
 
 - **Panels:** those of the Symfony WebProfiler, for JavaScript backends:
-  - request and response, timeline (with the middlewares, hooks, guards and interceptors of
-    Express, Fastify and NestJS), exceptions, logs (console, pino, winston, bunyan);
+  - request and response (with the session of express-session or @fastify/session, its id never
+    kept), timeline (with the middlewares, hooks, guards and interceptors of Express, Fastify and
+    NestJS), exceptions, logs (console, pino, winston, bunyan);
   - CPU, for a request sent with the `X-Apiprofiler-Cpu: 1` header or replayed with Replay with
     CPU profile: V8 samples the process while it runs; the panel shows the time of your code, the
     libraries, Node and the garbage collector, the hot functions with their line, and a flame graph
