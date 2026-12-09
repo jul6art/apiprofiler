@@ -127,14 +127,15 @@ export function categoryOf(
 }
 
 /**
- * A database span that opens a connection rather than runs a query (`pg-pool.connect`,
- * `pg.connect`): no statement, and a name that says so. It is database time in the timeline,
- * not a query of the database panel.
+ * A database span that takes, opens or gives back a connection rather than runs a query
+ * (`pg-pool.connect`, `pg.connect`, oracledb's `Pool.getConnection` and `Connection.close`): no
+ * statement, and a name that says so. It is database time in the timeline, not a query of the
+ * database panel.
  */
 export function isConnection(span: Pick<ReadableSpan, 'name' | 'attributes'>): boolean {
   return (
     text(span.attributes, 'db.query.text', 'db.statement') === undefined &&
-    /(?:^|[.\s])connect$/i.test(span.name)
+    /(?:^|[.\s])(?:connect|getConnection|createPool|close|release)$/i.test(span.name)
   );
 }
 

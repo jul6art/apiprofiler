@@ -6,7 +6,10 @@ import type { Span } from '@opentelemetry/api';
 import { context, logs, propagation, trace } from '@opentelemetry/api';
 import { AsyncLocalStorageContextManager } from '@opentelemetry/context-async-hooks';
 import { W3CTraceContextPropagator } from '@opentelemetry/core';
-import type { Instrumentation } from '@opentelemetry/instrumentation';
+import type {
+  Instrumentation,
+  InstrumentationModuleDefinition,
+} from '@opentelemetry/instrumentation';
 import { registerInstrumentations } from '@opentelemetry/instrumentation';
 import { AmqplibInstrumentation } from '@opentelemetry/instrumentation-amqplib';
 import { BunyanInstrumentation } from '@opentelemetry/instrumentation-bunyan';
@@ -98,10 +101,7 @@ export function warnOnEarlyLoads(runtime: Runtime, installed: readonly Instrumen
   try {
     const names = new Set<string>();
     for (const instrumentation of installed) {
-      const definitions = (
-        instrumentation as { getModuleDefinitions?: () => readonly { name: string }[] }
-      ).getModuleDefinitions?.();
-      for (const definition of definitions ?? []) {
+      for (const definition of definitionsOf(instrumentation)) {
         if (!isBuiltin(definition.name)) names.add(definition.name);
       }
     }
@@ -163,7 +163,7 @@ function instrumentations(runtime: Runtime): Instrumentation[] {
       }),
       new MysqlPoolInstrumentation(),
       new MongoDBInstrumentation(),
-      new OracleInstrumentation(),
+      oracleInstrumentation(),
       new SqliteInstrumentation(),
       new PostgresJsInstrumentation(),
       // ORMs over a driver: their spans wrap the driver's, which the database panel keeps.
@@ -315,4 +315,43 @@ function mongooseInstrumentation(): Instrumentation {
     };
   }
   return instrumentation;
+}
+
+/**
+ * oracledb's instrumentation, with the values of each query as attributes (the database panel
+ * shows them). It reads `traceHandler` on the module it is given: an ES module that imports
+ * oracledb, a CommonJS package, gives it the namespace, which has it on `default` only.
+ */
+function oracleInstrumentation(): Instrumentation {
+  const instrumentation = new OracleInstrumentation({ enhancedDatabaseReporting: true });
+  for (const definition of definitionsOf(instrumentation)) {
+    const patch = definition.patch;
+    if (patch === undefined) continue;
+    definition.patch = (moduleExports: unknown, version?: string) => {
+      const namespace = moduleExports as {
+        traceHandler?: unknown;
+        default?: { traceHandler?: unknown };
+      };
+      const target =
+        namespace?.traceHandler === undefined && namespace?.default?.traceHandler !== undefined
+          ? namespace.default
+          : moduleExports;
+      patch(target, version);
+      return moduleExports;
+    };
+  }
+  return instrumentation;
+}
+
+/**
+ * The module definitions an instrumentation hooks: its own, kept since it was built.
+ * `getModuleDefinitions()` builds new ones each time, which changing would not reach.
+ */
+function definitionsOf(instrumentation: Instrumentation): InstrumentationModuleDefinition[] {
+  const kept = (instrumentation as unknown as { _modules?: unknown })._modules;
+  if (Array.isArray(kept)) return kept as InstrumentationModuleDefinition[];
+  const built = (
+    instrumentation as { getModuleDefinitions?: () => InstrumentationModuleDefinition[] }
+  ).getModuleDefinitions?.();
+  return built ?? [];
 }

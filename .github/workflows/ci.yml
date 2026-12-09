@@ -99,6 +99,34 @@ jobs:
       # Hono, Express and Fastify answer a request under each, and their profiles are read back.
       - run: npx vitest run packages/node/test/runtimes.test.ts
 
+  oracle:
+    # Oracle's image is large: one job of its own, rather than a service of each Node job.
+    name: Oracle
+    runs-on: ubuntu-latest
+    services:
+      oracle:
+        image: gvenzl/oracle-free:23-slim-faststart
+        ports: ["1521:1521"]
+        env:
+          ORACLE_PASSWORD: oracle
+          APP_USER: apiprofiler
+          APP_USER_PASSWORD: apiprofiler
+        options: >-
+          --health-cmd healthcheck.sh --health-interval 5s --health-timeout 5s --health-retries 60
+    env:
+      APIPROFILER_TEST_ORACLE: oracle://apiprofiler:apiprofiler@127.0.0.1:1521/FREEPDB1
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: npx vitest run packages/node/test/oracle.test.ts
+
   frameworks:
     # The main jobs test the latest of each framework, and Express 4 too; here, the other versions
     # the adapters support, each line's latest release and the lowest one announced.

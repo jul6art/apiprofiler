@@ -1,6 +1,6 @@
 import type { ActiveProfile, CodeLocation } from '@apiprofiler/core';
 import { isProfileToken } from '@apiprofiler/core';
-import type { Context } from '@opentelemetry/api';
+import type { Attributes, Context } from '@opentelemetry/api';
 import { SpanKind, SpanStatusCode, trace } from '@opentelemetry/api';
 import type { ReadableSpan, Span, SpanProcessor } from '@opentelemetry/sdk-trace';
 import { callSite } from '../api.ts';
@@ -275,6 +275,7 @@ export class ProfileSpanProcessor implements SpanProcessor {
       const values =
         attributes['db.postgresql.values'] ??
         jsonArray(attributes[PARAMS_ATTRIBUTE]) ??
+        queryParameters(attributes) ??
         entry.params;
       const operation = text(attributes, 'db.operation.name', 'db.operation');
       const database = text(attributes, 'db.namespace', 'db.name');
@@ -479,6 +480,27 @@ function brokerOf(span: Span): Entry['broker'] {
   if (scopeName(span) === BULLMQ_SCOPE)
     return span.kind === SpanKind.CONSUMER ? 'consumer' : 'internal';
   return undefined;
+}
+
+/**
+ * The values of a query as OpenTelemetry's conventions name them, one attribute each:
+ * `db.query.parameter.<key>` (`db.operation.parameter.<key>` before, as oracledb's instrumentation
+ * writes them). Keys 0, 1… make a list; names, one object, as the driver took them.
+ */
+function queryParameters(attributes: Attributes): unknown[] | undefined {
+  const named: Record<string, unknown> = {};
+  const positional: unknown[] = [];
+  let found = false;
+  for (const [key, value] of Object.entries(attributes)) {
+    const match = /^db\.(?:query|operation)\.parameter\.(.+)$/.exec(key);
+    if (match === null || match[1] === 'max_rows') continue;
+    found = true;
+    const name = match[1] as string;
+    if (/^\d+$/.test(name)) positional[Number(name)] = value;
+    else named[name] = value;
+  }
+  if (!found) return undefined;
+  return Object.keys(named).length > 0 ? [...positional.filter(() => true), named] : positional;
 }
 
 /** An array written as JSON in an attribute, or undefined. */

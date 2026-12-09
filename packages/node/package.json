@@ -88,6 +88,7 @@
     "mysql2": "^3.26.1",
     "node-cron": "^4.6.0",
     "node-schedule": "^2.1.2",
+    "oracledb": "^26.1.0",
     "postgres": "^4.3.0",
     "postgres3": "npm:postgres@^3.4.11"
   }

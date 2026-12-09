@@ -194,8 +194,7 @@ rendered from a template and an e-mail.
 | `@apiprofiler/vite`                                    | Toolbar for frontends served by Vite                                        | built  |
 
 Under Bun and Deno, Hono, Express and Fastify are profiled (requests, logs, errors), without the
-preload: no database or outgoing call there yet. Oracle is instrumented, without an Oracle database
-in the test suite.
+preload: no database or outgoing call there yet.
 
 **The profile is a documented format**: its JSON schema ships with `@apiprofiler/core`
 (`@apiprofiler/core/profile.schema.json`), versioned with `schemaVersion`, for the tools that read
