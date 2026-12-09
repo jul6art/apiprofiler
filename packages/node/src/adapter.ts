@@ -4,8 +4,12 @@ import { join } from 'node:path';
 import type { ActiveProfile } from '@apiprofiler/core';
 import { describeError } from './exceptions.ts';
 import type { ProfilerOptions } from './options.ts';
+import { packageDirectory } from './packages.ts';
 import type { Runtime } from './runtime.ts';
 import { start } from './runtime.ts';
+
+/** The package whose version is the framework's, when it is not named after it. */
+const PACKAGES: Readonly<Record<string, string>> = { nestjs: '@nestjs/core' };
 
 /**
  * Starts the profiler for a framework adapter: the adapter serves the UI in the application,
@@ -21,7 +25,7 @@ export function startAdapter(
   runtime.modes.add('adapter');
   runtime.framework = {
     name: framework,
-    version: frameworkVersion(framework, runtime.projectRoot) ?? 'unknown',
+    version: frameworkVersion(PACKAGES[framework] ?? framework, runtime.projectRoot) ?? 'unknown',
   };
   return runtime;
 }
@@ -45,8 +49,9 @@ export function recordHandlerError(
 /** The installed version of a package, as the project resolves it. */
 export function frameworkVersion(name: string, projectRoot: string): string | undefined {
   try {
-    const require = createRequire(join(projectRoot, 'package.json'));
-    const manifest = JSON.parse(readFileSync(require.resolve(`${name}/package.json`), 'utf8')) as {
+    const directory = packageDirectory(createRequire(join(projectRoot, 'package.json')), name);
+    if (directory === undefined) return undefined;
+    const manifest = JSON.parse(readFileSync(join(directory, 'package.json'), 'utf8')) as {
       version?: unknown;
     };
     return typeof manifest.version === 'string' ? manifest.version : undefined;

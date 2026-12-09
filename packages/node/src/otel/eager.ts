@@ -1,9 +1,10 @@
 import { existsSync, readFileSync } from 'node:fs';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { createRequire, isBuiltin } from 'node:module';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 import type { Instrumentation } from '@opentelemetry/instrumentation';
 import { ensureRequestProfile } from '../http-server.ts';
+import { packageDirectory } from '../packages.ts';
 import type { Runtime } from '../runtime.ts';
 
 /** A runtime without Node's module loading hooks: Bun, or Deno. */
@@ -128,25 +129,5 @@ function dependenciesOf(manifest: string): Set<string> {
     );
   } catch {
     return new Set();
-  }
-}
-
-/** The folder of an installed package, from its package.json. */
-function packageDirectory(require: NodeJS.Require, name: string): string | undefined {
-  try {
-    return dirname(require.resolve(`${name}/package.json`));
-  } catch {
-    // A package whose exports leave its package.json out: from its entry point, upwards.
-    try {
-      let directory = dirname(require.resolve(name));
-      while (!existsSync(join(directory, 'package.json'))) {
-        const parent = dirname(directory);
-        if (parent === directory) return undefined;
-        directory = parent;
-      }
-      return directory;
-    } catch {
-      return undefined;
-    }
   }
 }

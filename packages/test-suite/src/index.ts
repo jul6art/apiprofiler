@@ -86,6 +86,8 @@ export function adapterSuite(adapter: AdapterUnderTest): void {
       const request = profile.collectors['request'] as RequestCollector;
       expect(request.params).toEqual({ id: '42' });
       expect(profile.app.framework?.name).toBe(adapter.framework);
+      // Read from the installed package, whose exports may leave its package.json out (hono).
+      expect(profile.app.framework?.version).toMatch(/^\d+\.\d+\.\d+/);
       const logs = profile.collectors['logs'] as LogsCollector;
       expect(logs.entries.map((entry) => entry.message)).toEqual(['loading user 42']);
     });
