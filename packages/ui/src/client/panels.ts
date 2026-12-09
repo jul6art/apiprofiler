@@ -56,6 +56,8 @@ import {
   httpieOf,
   logsText,
   plainValue,
+  type QueryRow,
+  queryRows,
   runnableSql,
   stackText,
 } from './formats.ts';
@@ -1021,40 +1023,10 @@ function logLine(entry: LogEntry): HTMLElement {
   );
 }
 
-interface QueryRow {
-  readonly queries: readonly QueryRecord[];
-  readonly alerts: readonly string[];
-}
-
 function dbPanel(profile: Profile, db: DbCollector, canExplain: boolean): Child {
   // The queries of an N+1 fold into one row; the others keep theirs, in order.
-  const grouped = new Map<number, number[]>();
-  for (const alert of profile.alerts) {
-    if (alert.code !== 'n+1') continue;
-    const ids = (alert.evidence['queryIds'] as number[] | undefined) ?? [];
-    const first = ids[0];
-    if (first !== undefined) grouped.set(first, ids);
-  }
-  const inGroup = new Set([...grouped.values()].flat());
-  const flagged = new Map<number, string[]>();
-  for (const alert of profile.alerts) {
-    const ids =
-      (alert.evidence['queryIds'] as number[] | undefined) ??
-      (typeof alert.evidence['queryId'] === 'number' ? [alert.evidence['queryId']] : []);
-    for (const id of ids) flagged.set(id, [...(flagged.get(id) ?? []), alert.code]);
-  }
-  const rows: QueryRow[] = [];
-  for (const query of db.queries) {
-    const group = grouped.get(query.id);
-    if (group !== undefined) {
-      rows.push({
-        queries: db.queries.filter((candidate) => group.includes(candidate.id)),
-        alerts: ['n+1'],
-      });
-    } else if (!inGroup.has(query.id)) {
-      rows.push({ queries: [query], alerts: flagged.get(query.id) ?? [] });
-    }
-  }
+  const rows = queryRows(profile.alerts, db.queries);
+  const groups = rows.filter((row) => row.alerts.includes('n+1')).length;
   const total = db.queries.reduce((sum, query) => sum + query.durationMs, 0);
   const duplicates = profile.alerts.filter((alert) => alert.code === 'duplicate-query').length;
   return [
@@ -1063,7 +1035,7 @@ function dbPanel(profile: Profile, db: DbCollector, canExplain: boolean): Child 
       { class: 'kpis' },
       kpi(String(profile.summary.counts.queries), 'Queries'),
       kpi(duration(total), 'Query time'),
-      kpi(String(grouped.size), 'N+1 groups', grouped.size > 0 ? 'warn' : ''),
+      kpi(String(groups), 'N+1 groups', groups > 0 ? 'warn' : ''),
       kpi(String(duplicates), 'Duplicates', duplicates > 0 ? 'warn' : ''),
     ),
     db.dropped === undefined

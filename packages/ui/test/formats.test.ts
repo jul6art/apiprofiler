@@ -10,6 +10,7 @@ import {
   httpieOf,
   logsText,
   plainValue,
+  queryRows,
   runnableSql,
   stackText,
 } from '../src/client/formats.ts';
@@ -153,5 +154,52 @@ describe('logs, stacks and agents', () => {
         },
       }),
     ).toEqual({ a: [1, null], p: '[redacted]', m: { k: 'v' } });
+  });
+});
+
+describe('queryRows', () => {
+  const query = (id: number, normalized: string, system = 'postgresql') => ({
+    id,
+    system,
+    statement: normalized,
+    normalized,
+    start: id,
+    durationMs: 1,
+  });
+
+  it('folds every run of an N+1 into one line, past the 50 ids of its evidence', () => {
+    const runs = Array.from({ length: 120 }, (_, index) =>
+      query(index + 2, 'SELECT * FROM items WHERE order_id = ?'),
+    );
+    const queries = [
+      query(1, 'SELECT * FROM orders'),
+      ...runs,
+      query(122, 'SELECT * FROM items WHERE order_id = ?', 'mysql'),
+      query(123, 'SELECT count(*) FROM orders'),
+    ];
+    const alerts = [
+      {
+        code: 'n+1' as const,
+        severity: 'warning' as const,
+        message: '',
+        evidence: { queryIds: runs.slice(0, 50).map((run) => run.id) },
+      },
+      {
+        code: 'slow-query' as const,
+        severity: 'warning' as const,
+        message: '',
+        evidence: { queryId: 123 },
+      },
+    ];
+    const rows = queryRows(alerts, queries);
+    expect(
+      rows.map((row) => [row.queries.map((item) => item.id)[0], row.queries.length, row.alerts]),
+    ).toEqual([
+      [1, 1, []],
+      [2, 120, ['n+1']],
+      // The same text on another database is another query.
+      [122, 1, []],
+      [123, 1, ['slow-query']],
+    ]);
   });
 });

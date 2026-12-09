@@ -1,8 +1,10 @@
 import type {
+  Alert,
   CapturedBody,
   ExceptionDetails,
   LogEntry,
   Profile,
+  QueryRecord,
   RequestCollector,
   SerializedValue,
 } from '@apiprofiler/core';
@@ -231,4 +233,52 @@ export function plainValue(value: SerializedValue): unknown {
     default:
       return value.value;
   }
+}
+
+/** A line of the database panel: one query, or the runs of an N+1 folded into one. */
+export interface QueryRow {
+  readonly queries: readonly QueryRecord[];
+  readonly alerts: readonly string[];
+}
+
+/**
+ * The lines of the database panel, in order: the queries of each N+1 fold into one line, at the
+ * place of the first. Its runs are all the queries of its statement and system, not the ids the
+ * alert gives as evidence, which stop at 50.
+ */
+export function queryRows(alerts: readonly Alert[], queries: readonly QueryRecord[]): QueryRow[] {
+  const byId = new Map(queries.map((query) => [query.id, query]));
+  const groupOf = new Map<number, number>();
+  const groups = new Map<number, QueryRecord[]>();
+  for (const alert of alerts) {
+    if (alert.code !== 'n+1') continue;
+    const ids = (alert.evidence['queryIds'] as number[] | undefined) ?? [];
+    const sample = ids.map((id) => byId.get(id)).find((query) => query !== undefined);
+    if (sample === undefined) continue;
+    const runs = queries.filter(
+      (query) =>
+        query.system === sample.system &&
+        query.normalized === sample.normalized &&
+        !groupOf.has(query.id),
+    );
+    const first = runs[0];
+    if (first === undefined) continue;
+    for (const run of runs) groupOf.set(run.id, first.id);
+    groups.set(first.id, runs);
+  }
+  const flagged = new Map<number, string[]>();
+  for (const alert of alerts) {
+    const ids =
+      (alert.evidence['queryIds'] as number[] | undefined) ??
+      (typeof alert.evidence['queryId'] === 'number' ? [alert.evidence['queryId']] : []);
+    for (const id of ids) flagged.set(id, [...(flagged.get(id) ?? []), alert.code]);
+  }
+  const rows: QueryRow[] = [];
+  for (const query of queries) {
+    const group = groups.get(query.id);
+    if (group !== undefined) rows.push({ queries: group, alerts: ['n+1'] });
+    else if (!groupOf.has(query.id))
+      rows.push({ queries: [query], alerts: flagged.get(query.id) ?? [] });
+  }
+  return rows;
 }
