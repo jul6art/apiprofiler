@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import type { DbCollector } from '@apiprofiler/core';
 import { FileStorage } from '@apiprofiler/core';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { migrationFolders, readMigrations } from '../src/migrations.ts';
 import { explainPlan } from '../src/otel/explain.ts';
 import { queryMysql, watchPool } from '../src/otel/mysql-pool.ts';
 
@@ -50,6 +51,7 @@ describe.skipIf(MYSQL === undefined)('MySQL', () => {
 
   afterAll(async () => {
     await run('DROP TABLE IF EXISTS explained').catch(() => {});
+    await run('DROP TABLE IF EXISTS knex_migrations').catch(() => {});
     await new Promise<void>((resolve) => pool.end(resolve));
   });
 
@@ -71,6 +73,32 @@ describe.skipIf(MYSQL === undefined)('MySQL', () => {
       /READ ONLY transaction/,
     );
     expect(await queryMysql('SELECT name FROM explained')).toEqual([{ name: 'Ada' }]);
+  });
+
+  it('reads the migrations a tool recorded, with MySQL names', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'apiprofiler-mysql-migrations-'));
+    try {
+      const { mkdir, writeFile } = await import('node:fs/promises');
+      await writeFile(join(root, 'knexfile.js'), 'module.exports = {};');
+      await mkdir(join(root, 'migrations'));
+      for (const name of ['20261201_users.js', '20261208_orders.js'])
+        await writeFile(join(root, 'migrations', name), '');
+      const database = { dialect: 'mysql', query: queryMysql } as const;
+      // No table yet: nothing ran.
+      expect((await readMigrations(migrationFolders(root), database))[0]).toMatchObject({
+        applied: 0,
+        pending: ['20261201_users.js', '20261208_orders.js'],
+      });
+      await run('CREATE TABLE knex_migrations (name varchar(255))');
+      await run("INSERT INTO knex_migrations VALUES ('20261201_users.js')");
+      expect((await readMigrations(migrationFolders(root), database))[0]).toMatchObject({
+        applied: 1,
+        pending: ['20261208_orders.js'],
+        lastApplied: '20261201_users.js',
+      });
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
   });
 
   it('under the preload: the rows of each query, and the plan from the profiler', async () => {

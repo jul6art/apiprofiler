@@ -21,11 +21,14 @@ import { addSnippets } from './exceptions.ts';
 import { watchGraphql } from './graphql.ts';
 import { watchHttpServer } from './http-server.ts';
 import { watchLlmCalls } from './llm.ts';
+import type { MigrationDatabase } from './migrations.ts';
 import { migrationFolders, readMigrations } from './migrations.ts';
 import type { ProfilerOptions, ResolvedOptions } from './options.ts';
 import { resolveOptions } from './options.ts';
 import { explainPlan } from './otel/explain.ts';
+import { hasMysqlPool, queryMysql } from './otel/mysql-pool.ts';
 import { hasPgPool, queryPostgres } from './otel/pg-explain.ts';
+import { hasSqliteDatabase, querySqlite } from './otel/sqlite.ts';
 import { watchProcess } from './process.ts';
 import { Redirects } from './redirects.ts';
 import { stopLocalServer } from './server.ts';
@@ -254,7 +257,8 @@ export class Runtime {
 
   /**
    * Reads now and then the migrations the database has run, against the project's folders of
-   * migrations (Prisma, Knex, Drizzle), on a client of the application's pg pool once it has one:
+   * migrations (Prisma, Knex, Drizzle, TypeORM), on the application's database once it has used
+   * one (a pg or mysql2 pool, a SQLite database):
    * every 5 seconds until a first read, then every 30. Outside any profile, and not under
    * `apiprofiler run`, whose profile would take the queries.
    */
@@ -264,10 +268,17 @@ export class Runtime {
     let next = 0;
     let reading = false;
     const timer = setInterval(() => {
-      if (reading || Date.now() < next || this.commandProfile !== undefined || !hasPgPool()) return;
+      const database = migrationDatabase();
+      if (
+        reading ||
+        Date.now() < next ||
+        this.commandProfile !== undefined ||
+        database === undefined
+      )
+        return;
       reading = true;
       this.context.exit(() => {
-        readMigrations(folders, queryPostgres)
+        readMigrations(folders, database)
           .then((sources) => {
             this.#migrations = { sources };
             next = Date.now() + 30_000;
@@ -352,4 +363,12 @@ function readProjectName(root: string): string | undefined {
   } catch {
     return undefined;
   }
+}
+
+/** The database the application uses, for the migrations panel: a pg pool, a mysql2 one, SQLite. */
+function migrationDatabase(): MigrationDatabase | undefined {
+  if (hasPgPool()) return { dialect: 'postgresql', query: queryPostgres };
+  if (hasMysqlPool()) return { dialect: 'mysql', query: queryMysql };
+  if (hasSqliteDatabase()) return { dialect: 'sqlite', query: querySqlite };
+  return undefined;
 }

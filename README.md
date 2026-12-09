@@ -89,7 +89,8 @@ rendered from a template and an e-mail.
     `c.render`), GraphQL operations and resolvers (GraphQL.js 14 to 17, with an alert for a resolver
     run once per item of a list);
   - migrations: the migrations of Prisma, Knex, Drizzle or TypeORM the database has not run yet
-    (PostgreSQL, read through the application's `pg.Pool`), with an alert while there are some;
+    (PostgreSQL, MySQL or SQLite, read through the application's pool or database), with an alert
+    while there are some;
   - workflow: the transitions of the XState machines a request drives, the event and the states
     before and after;
   - translation: the i18next keys a request used, found, fallen back to another locale or missing,
@@ -177,7 +178,7 @@ rendered from a template and an e-mail.
 
 Next: the spec's v2 (translations, serializer, migrations, Socket.IO, LLM calls, custom collectors).
 
-Not covered yet: the preload under Bun and Deno, migrations under MySQL. Oracle is instrumented,
+Not covered yet: the preload under Bun and Deno. Oracle is instrumented,
 without an Oracle database in the test suite.
 
 **The profile is a documented format**: its JSON schema ships with `@apiprofiler/core`

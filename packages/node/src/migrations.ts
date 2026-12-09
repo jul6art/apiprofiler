@@ -5,6 +5,12 @@ import type { MigrationSource } from '@apiprofiler/core';
 /** Runs a read-only statement on the application's database. */
 export type MigrationQuery = (statement: string) => Promise<readonly Record<string, unknown>[]>;
 
+/** The application's database, where the tools record the migrations they ran. */
+export interface MigrationDatabase {
+  readonly dialect: 'postgresql' | 'mysql' | 'sqlite';
+  readonly query: MigrationQuery;
+}
+
 /** A folder of migrations of a tool, and how to read what the database ran. */
 interface Folder {
   readonly tool: MigrationSource['tool'];
@@ -12,7 +18,7 @@ interface Folder {
   /** The migrations of the folder, oldest first, under the name the tool records. */
   readonly names: readonly string[];
   /** The names the database ran, from the tool's table. */
-  readonly applied: (query: MigrationQuery) => Promise<ReadonlySet<string>>;
+  readonly applied: (database: MigrationDatabase) => Promise<ReadonlySet<string>>;
 }
 
 const SCRIPT = /\.(?:[cm]?js|[cm]?ts)$/;
@@ -30,7 +36,7 @@ export function migrationFolders(root: string): readonly Folder[] {
       names: readdirSync(prisma)
         .filter((name) => existsSync(join(prisma, name, 'migration.sql')))
         .sort(),
-      applied: async (query) =>
+      applied: async ({ query }) =>
         new Set(
           (
             await query(
@@ -54,7 +60,7 @@ export function migrationFolders(root: string): readonly Folder[] {
         names: readdirSync(join(root, directory))
           .filter((name) => SCRIPT.test(name) && !name.endsWith('.d.ts'))
           .sort(),
-        applied: async (query) =>
+        applied: async ({ query }) =>
           new Set(
             (await query('SELECT name FROM knex_migrations')).map((row) => String(row['name'])),
           ),
@@ -83,10 +89,15 @@ export function migrationFolders(root: string): readonly Folder[] {
         tool: 'drizzle',
         directory,
         names: entries.map((entry) => entry.tag),
-        // Drizzle records each migration by the time of its journal entry.
-        applied: async (query) =>
+        // Drizzle records each migration by the time of its journal entry, in a schema of its
+        // own on PostgreSQL.
+        applied: async ({ dialect, query }) =>
           new Set(
-            (await query('SELECT created_at FROM drizzle.__drizzle_migrations'))
+            (
+              await query(
+                `SELECT created_at FROM ${dialect === 'postgresql' ? 'drizzle.' : ''}__drizzle_migrations`,
+              )
+            )
               .map((row) => tags.get(String(row['created_at'])))
               .filter((tag): tag is string => tag !== undefined),
           ),
@@ -116,9 +127,13 @@ export function migrationFolders(root: string): readonly Folder[] {
         tool: 'typeorm',
         directory,
         names: [...names.values()],
-        applied: async (query) =>
+        applied: async ({ dialect, query }) =>
           new Set(
-            (await query('SELECT "timestamp" FROM migrations'))
+            (
+              await query(
+                `SELECT ${dialect === 'mysql' ? '`timestamp`' : '"timestamp"'} FROM migrations`,
+              )
+            )
               .map((row) => names.get(String(row['timestamp'])))
               .filter((name): name is string => name !== undefined),
           ),
@@ -126,6 +141,13 @@ export function migrationFolders(root: string): readonly Folder[] {
     }
   }
   return folders;
+}
+
+/** The tool's table, or its schema, does not exist: PostgreSQL's, MySQL's and SQLite's errors. */
+function isMissingTable(error: unknown): boolean {
+  const code = (error as { code?: unknown } | null)?.code;
+  if (code === '42P01' || code === '3F000' || code === 'ER_NO_SUCH_TABLE') return true;
+  return error instanceof Error && /^no such table/.test(error.message);
 }
 
 const TYPEORM_FILE = /^\d{10,}-[\w-]+\.(?:[cm]?js|[cm]?ts)$/;
@@ -149,17 +171,16 @@ function dependsOn(root: string, name: string): boolean {
  */
 export async function readMigrations(
   folders: readonly Folder[],
-  query: MigrationQuery,
+  database: MigrationDatabase,
 ): Promise<MigrationSource[]> {
   const sources: MigrationSource[] = [];
   for (const folder of folders) {
     const checkedAt = new Date().toISOString();
     let applied: ReadonlySet<string>;
     try {
-      applied = await folder.applied(query);
+      applied = await folder.applied(database);
     } catch (error) {
-      const code = (error as { code?: unknown } | null)?.code;
-      if (code !== '42P01' && code !== '3F000') {
+      if (!isMissingTable(error)) {
         sources.push({
           tool: folder.tool,
           directory: folder.directory,

@@ -2,14 +2,17 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PGlite } from '@electric-sql/pglite';
+import Database from 'better-sqlite3';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import type { MigrationQuery } from '../src/migrations.ts';
+import type { MigrationDatabase } from '../src/migrations.ts';
 import { migrationFolders, readMigrations } from '../src/migrations.ts';
 
 let root: string;
 let db: PGlite;
-const query: MigrationQuery = async (statement) =>
-  (await db.query<Record<string, unknown>>(statement)).rows;
+const postgres: MigrationDatabase = {
+  dialect: 'postgresql',
+  query: async (statement) => (await db.query<Record<string, unknown>>(statement)).rows,
+};
 
 // PGlite starts a WebAssembly PostgreSQL: seconds on a busy machine.
 beforeAll(async () => {
@@ -60,7 +63,7 @@ describe('the migrations panel', () => {
   });
 
   it('tells, for each, what the database ran and what it has not', async () => {
-    const sources = await readMigrations(migrationFolders(root), query);
+    const sources = await readMigrations(migrationFolders(root), postgres);
     expect(sources.map(({ checkedAt: _, ...source }) => source)).toEqual([
       // A migration that did not finish is not applied.
       {
@@ -88,7 +91,7 @@ describe('the migrations panel', () => {
       CREATE TABLE drizzle.__drizzle_migrations (hash text, created_at bigint);
       INSERT INTO drizzle.__drizzle_migrations VALUES ('a1', 1764547200000);
     `);
-    const [, , drizzle] = await readMigrations(migrationFolders(root), query);
+    const [, , drizzle] = await readMigrations(migrationFolders(root), postgres);
     expect(drizzle).toMatchObject({
       applied: 1,
       pending: ['0001_second'],
@@ -97,8 +100,11 @@ describe('the migrations panel', () => {
   });
 
   it('says why a database could not be read', async () => {
-    const [prisma] = await readMigrations(migrationFolders(root), async () => {
-      throw new Error('connection refused');
+    const [prisma] = await readMigrations(migrationFolders(root), {
+      dialect: 'postgresql',
+      query: async () => {
+        throw new Error('connection refused');
+      },
     });
     expect(prisma).toMatchObject({ tool: 'prisma', pending: [], error: 'connection refused' });
   });
@@ -116,7 +122,7 @@ describe('the migrations of TypeORM', () => {
         CREATE TABLE migrations (id serial, "timestamp" bigint, name varchar);
         INSERT INTO migrations ("timestamp", name) VALUES (1764547200000, 'CreateUsers1764547200000');
       `);
-      const [typeorm] = await readMigrations(migrationFolders(project), query);
+      const [typeorm] = await readMigrations(migrationFolders(project), postgres);
       expect(typeorm).toMatchObject({
         tool: 'typeorm',
         directory: 'src/migrations',
@@ -130,5 +136,31 @@ describe('the migrations of TypeORM', () => {
     } finally {
       await rm(project, { recursive: true, force: true });
     }
+  });
+});
+
+describe('the migrations of a SQLite database', () => {
+  it("reads each tool's table with SQLite's names", async () => {
+    const sqlite = new Database(':memory:');
+    sqlite.exec(`
+      CREATE TABLE _prisma_migrations (migration_name text, finished_at text, rolled_back_at text);
+      INSERT INTO _prisma_migrations VALUES ('20261201000000_init', '2026-12-01', NULL);
+      CREATE TABLE __drizzle_migrations (id integer, hash text, created_at numeric);
+      INSERT INTO __drizzle_migrations VALUES (1, 'a1', 1764547200000);
+    `);
+    const database: MigrationDatabase = {
+      dialect: 'sqlite',
+      query: async (statement) => sqlite.prepare(statement).all() as Record<string, unknown>[],
+    };
+    const sources = await readMigrations(migrationFolders(root), database);
+    expect(
+      sources.map(({ tool, applied, pending, error }) => [tool, applied, pending, error]),
+    ).toEqual([
+      ['prisma', 1, ['20261208000000_orders'], undefined],
+      // No table yet: nothing ran.
+      ['knex', 0, ['20261201_users.js', '20261208_orders.js'], undefined],
+      ['drizzle', 1, ['0001_second'], undefined],
+    ]);
+    sqlite.close();
   });
 });

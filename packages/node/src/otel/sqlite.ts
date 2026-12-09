@@ -124,6 +124,20 @@ export function watchNodeSqlite(moduleExports: unknown): void {
   );
 }
 
+/** The application used a SQLite database: the profiler can read it. */
+export function hasSqliteDatabase(): boolean {
+  return latest?.deref() !== undefined;
+}
+
+/** A statement run on the SQLite database the application used last, outside the recording. */
+export async function querySqlite(statement: string): Promise<readonly Record<string, unknown>[]> {
+  const db = latest?.deref();
+  if (db === undefined) throw new Error('No SQLite database was used yet.');
+  return context.with(suppressTracing(context.active()), () =>
+    db.prepare(statement).all(),
+  ) as Record<string, unknown>[];
+}
+
 /** The plan of a SQLite query, from EXPLAIN QUERY PLAN, on the database that ran it. */
 export function explainSqlite(
   statement: string,
