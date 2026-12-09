@@ -1,5 +1,6 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import type { ActiveProfile, GuardDecision, ValidationInput } from '@apiprofiler/core';
+import { formatWithOptions } from 'node:util';
+import type { ActiveProfile, GuardDecision, LogLevel, ValidationInput } from '@apiprofiler/core';
 import type { ProfilerOptions, Runtime } from '@apiprofiler/node';
 import {
   expressRoutes,
@@ -23,7 +24,13 @@ import type {
   NestMiddleware,
   NestModule,
 } from '@nestjs/common';
-import { ClassSerializerInterceptor, Injectable, Module, RequestMethod } from '@nestjs/common';
+import {
+  ClassSerializerInterceptor,
+  ConsoleLogger,
+  Injectable,
+  Module,
+  RequestMethod,
+} from '@nestjs/common';
 import { APP_INTERCEPTOR } from '@nestjs/core';
 import { GuardsConsumer } from '@nestjs/core/guards/guards-consumer.js';
 import { InterceptorsConsumer } from '@nestjs/core/interceptors/interceptors-consumer.js';
@@ -325,6 +332,74 @@ function providerName(provider: CanActivate | NestInterceptor): string {
   return name;
 }
 
+const WATCHED_LOGGER = Symbol.for('apiprofiler.nestjs.logger');
+const MAX_MESSAGE = 10_000;
+
+const NEST_LEVELS: Readonly<Record<string, LogLevel>> = {
+  log: 'log',
+  error: 'error',
+  warn: 'warn',
+  debug: 'debug',
+  verbose: 'debug',
+  fatal: 'error',
+};
+
+/**
+ * Records what Nest's Logger prints: its ConsoleLogger writes to stdout and stderr itself, past
+ * the console. Hooked where it prints, after its level check and with its context worked out, so a
+ * level the application turned off is not recorded; a logger set with `useLogger()` (pino, winston)
+ * is recorded by its own instrumentation.
+ */
+function watchLogger(): void {
+  const prototype = ConsoleLogger.prototype as unknown as Record<PropertyKey, unknown>;
+  const printMessages = prototype['printMessages'];
+  if (prototype[WATCHED_LOGGER] === true || typeof printMessages !== 'function') return;
+  Object.defineProperty(prototype, WATCHED_LOGGER, { value: true });
+  prototype['printMessages'] = function printMessages$(
+    this: ConsoleLogger,
+    messages: unknown,
+    context?: unknown,
+    level?: unknown,
+    ...rest: unknown[]
+  ): unknown {
+    recordLog(messages, context, level, rest[1]);
+    return (printMessages as (...all: unknown[]) => unknown).call(
+      this,
+      messages,
+      context,
+      level,
+      ...rest,
+    );
+  };
+}
+
+/** One entry per call: `[Context] message`, as Nest prints it, with the stack of an error. */
+function recordLog(messages: unknown, context: unknown, level: unknown, stack: unknown): void {
+  const runtime = getRuntime();
+  const profile = runtime?.currentProfile();
+  if (runtime === undefined || profile === undefined) return;
+  try {
+    const text = (Array.isArray(messages) ? messages : [messages])
+      .map((message) =>
+        typeof message === 'string' ? message : formatWithOptions({ depth: 4 }, '%O', message),
+      )
+      .join('\n');
+    const message = [
+      typeof context === 'string' && context !== '' ? `[${context}] ${text}` : text,
+      ...(typeof stack === 'string' && stack !== '' ? [stack] : []),
+    ].join('\n');
+    const spanId = runtime.spans?.activeSpanId();
+    profile.addLog({
+      level: NEST_LEVELS[String(level)] ?? 'log',
+      message: message.length > MAX_MESSAGE ? `${message.slice(0, MAX_MESSAGE)}…` : message,
+      source: 'nestjs',
+      ...(spanId === undefined ? {} : { spanId }),
+    });
+  } catch (error) {
+    runtime.reportError(error);
+  }
+}
+
 /** Serves the profiler under its path; every other request goes on. */
 export class ProfilerMiddleware implements NestMiddleware {
   use(
@@ -358,6 +433,7 @@ export class ProfilerModule implements NestModule {
       watchGuards();
       watchInterceptors();
       watchClassSerializer();
+      watchLogger();
     }
     return {
       module: ProfilerModule,

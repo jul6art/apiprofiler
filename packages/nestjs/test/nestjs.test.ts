@@ -4,7 +4,7 @@ import type { IncomingMessage } from 'node:http';
 import { createRequire } from 'node:module';
 import type { AddressInfo } from 'node:net';
 import { fileURLToPath } from 'node:url';
-import type { SecurityCollector, SerializerCollector } from '@apiprofiler/core';
+import type { LogsCollector, SecurityCollector, SerializerCollector } from '@apiprofiler/core';
 import { MemoryStorage } from '@apiprofiler/core';
 import { getRuntime } from '@apiprofiler/node';
 import { adapterSuite } from '@apiprofiler/test-suite';
@@ -19,9 +19,11 @@ import {
   BadRequestException,
   Body,
   ClassSerializerInterceptor,
+  ConsoleLogger,
   Controller,
   Get,
   Injectable,
+  Logger,
   Module,
   Param,
   Post,
@@ -36,7 +38,7 @@ import type { NestExpressApplication } from '@nestjs/platform-express';
 import { Exclude } from 'class-transformer';
 import type { Observable } from 'rxjs';
 import { of } from 'rxjs';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { ProfilerModule, profileOf } from '../src/index.ts';
 
 // Decorators applied as functions: the tests run without TypeScript's decorator syntax.
@@ -321,5 +323,66 @@ describe('nestjs guards', () => {
       label: 'ada',
       guards: [{ name: 'AuthGuard', decision: 'granted' }],
     });
+  });
+});
+
+describe("nestjs's Logger", () => {
+  const storage = new MemoryStorage();
+  let url: string;
+  let close: () => Promise<void>;
+
+  class UsersController {
+    readonly #logger = new Logger('Users');
+
+    list(): string {
+      this.#logger.log('listing users');
+      this.#logger.log({ page: 2 });
+      // A level the application turned off is not recorded.
+      this.#logger.debug('hidden');
+      this.#logger.error('could not reach the cache', 'Error: down\n    at cache.js:1:1');
+      return 'users';
+    }
+  }
+  Controller()(UsersController);
+  Get('users')(
+    UsersController.prototype,
+    'list',
+    Object.getOwnPropertyDescriptor(UsersController.prototype, 'list') as PropertyDescriptor,
+  );
+
+  beforeAll(async () => {
+    // Nest prints to stdout and stderr itself: kept out of the test's output.
+    vi.spyOn(process.stdout, 'write').mockReturnValue(true);
+    vi.spyOn(process.stderr, 'write').mockReturnValue(true);
+    class LoggingModule {}
+    Module({
+      imports: [ProfilerModule.forRoot({ storage, port: 0 })],
+      controllers: [UsersController],
+    })(LoggingModule);
+    // Its own logger: `logger: false` in the other tests turned Nest's global one off.
+    const app = await NestFactory.create<NestExpressApplication>(LoggingModule, {
+      logger: new ConsoleLogger({ logLevels: ['log', 'warn', 'error'] }),
+    });
+    await app.listen(0, '127.0.0.1');
+    url = `http://localhost:${(app.getHttpServer().address() as AddressInfo).port}`;
+    close = async () => {
+      await app.close();
+      await getRuntime()?.stop();
+      vi.restoreAllMocks();
+    };
+  });
+  afterAll(async () => {
+    await close();
+  });
+
+  it('records what it prints during a request, with its context, in the logs panel', async () => {
+    const response = await fetch(`${url}/users`);
+    const profile = await profileOf(response, { storage });
+    const { entries } = profile.collectors['logs'] as LogsCollector;
+    expect(entries.map((entry) => [entry.level, entry.source, entry.message])).toEqual([
+      ['log', 'nestjs', '[Users] listing users'],
+      ['log', 'nestjs', '[Users] { page: 2 }'],
+      ['error', 'nestjs', '[Users] could not reach the cache\nError: down\n    at cache.js:1:1'],
+    ]);
   });
 });
