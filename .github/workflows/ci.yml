@@ -99,6 +99,51 @@ jobs:
       # Hono, Express and Fastify answer a request under each, and their profiles are read back.
       - run: npx vitest run packages/node/test/runtimes.test.ts
 
+  frameworks:
+    # The main jobs test the latest of each framework, and Express 4 too; here, the other versions
+    # the adapters support, each line's latest release and the lowest one announced.
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: NestJS 10
+            install: "@nestjs/common@10 @nestjs/core@10 @nestjs/platform-express@10 @nestjs/passport@10"
+            tests: packages/nestjs
+          - name: NestJS 11
+            install: "@nestjs/common@11 @nestjs/core@11 @nestjs/platform-express@11 @nestjs/passport@11"
+            tests: packages/nestjs
+          - name: Hono 4.8
+            install: "hono@4.8.0"
+            tests: packages/hono
+          - name: Hono 4
+            install: "hono@4"
+            tests: packages/hono
+          - name: Fastify 5.0
+            install: "fastify@5.0.0"
+            tests: packages/fastify
+          - name: Koa 2
+            install: "koa@2"
+            tests: packages/node/test/koa.test.ts
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          cache: npm
+      - run: npm ci
+      # Built against the versions of the lockfile; the tests then run on the other ones.
+      - run: npm run build
+      - env:
+          INSTALL: ${{ matrix.install }}
+        run: npm install --no-save --no-audit --no-fund $INSTALL
+      - env:
+          TESTS: ${{ matrix.tests }}
+        run: npx vitest run "$TESTS"
+
   bench:
     name: Latency bench (${{ matrix.app }})
     runs-on: ubuntu-latest
