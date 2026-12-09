@@ -32,16 +32,18 @@ const TRACER = '@apiprofiler/instrumentation-sqlite';
 
 /** The database of each node:sqlite statement, which does not know it. */
 const databases = new WeakMap<object, object>();
+/** The SQL and the database of each libsql statement, which keeps neither. */
+const prepared = new WeakMap<object, { readonly source: string; readonly db: object }>();
 /** The databases the application used, by name, for EXPLAIN QUERY PLAN; the last one first. */
 const opened = new Map<string, WeakRef<SqliteDatabase>>();
 let latest: WeakRef<SqliteDatabase> | undefined;
 
 /**
  * Records the statements run on SQLite, with better-sqlite3 (Drizzle, Knex and Prisma's adapter
- * use it) and with Node's own `node:sqlite`, in the database panel: one span per statement run,
- * with its parameters, the rows it returned and where the application ran it. Neither publishes
- * anything to read: their statements are wrapped. Both are synchronous, so the span covers the
- * work; an iteration is timed until the iterator is done.
+ * use it), libsql (@libsql/client's local databases) and Node's own `node:sqlite`, in the
+ * database panel: one span per statement run, with its parameters, the rows it returned and where
+ * the application ran it. None publishes anything to read: their statements are wrapped. All are
+ * synchronous, so the span covers the work; an iteration is timed until the iterator is done.
  */
 export class SqliteInstrumentation extends InstrumentationBase<InstrumentationConfig> {
   constructor() {
@@ -57,6 +59,15 @@ export class SqliteInstrumentation extends InstrumentationBase<InstrumentationCo
       new InstrumentationNodeModuleDefinition(
         'better-sqlite3',
         ['>=9.0.0 <14'],
+        (moduleExports: unknown) => {
+          for (const Database of exported(moduleExports)) watchBetterSqlite(Database.prototype);
+          return moduleExports;
+        },
+      ),
+      // libsql, which @libsql/client uses for a local database, has better-sqlite3's API.
+      new InstrumentationNodeModuleDefinition(
+        'libsql',
+        ['>=0.3.0 <1'],
         (moduleExports: unknown) => {
           for (const Database of exported(moduleExports)) watchBetterSqlite(Database.prototype);
           return moduleExports;
@@ -203,22 +214,23 @@ function watchBetterSqlite(prototype: Prototype): void {
     'prepare',
     (prepare) =>
       function (this: SqliteDatabase & { name?: unknown }, ...args: unknown[]): unknown {
-        const prepared = prepare.apply(this, args);
+        const made = prepare.apply(this, args);
         remember(this, betterSqliteName(this));
+        if (typeof made !== 'object' || made === null) return made;
+        prepared.set(made, { source: String(args[0]), db: this });
         // The class of the statements is not exported: it is wrapped with the first one.
-        const statement =
-          typeof prepared === 'object' && prepared !== null
-            ? (Object.getPrototypeOf(prepared) as Prototype | null)
-            : null;
+        const statement = Object.getPrototypeOf(made) as Prototype | null;
         if (statement !== null && !Object.hasOwn(statement, WATCHED)) {
           Object.defineProperty(statement, WATCHED, { value: true });
           watchStatements(
             statement,
-            (run) => String((run as { source?: unknown }).source ?? ''),
-            (run) => betterSqliteName((run as { database?: unknown }).database),
+            (run) =>
+              prepared.get(run)?.source ?? String((run as { source?: unknown }).source ?? ''),
+            (run) =>
+              betterSqliteName(prepared.get(run)?.db ?? (run as { database?: unknown }).database),
           );
         }
-        return prepared;
+        return made;
       },
   );
   wrap(

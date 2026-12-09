@@ -10,6 +10,7 @@ import { FileStorage } from '@apiprofiler/core';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { explainPlan } from '../src/otel/explain.ts';
 import { SqliteInstrumentation, watchNodeSqlite } from '../src/otel/sqlite.ts';
+import { runFixture } from './helpers.ts';
 
 const REGISTER = fileURLToPath(new URL('../dist/register.js', import.meta.url));
 const APP = fileURLToPath(new URL('./fixtures/sqlite.mjs', import.meta.url));
@@ -95,6 +96,40 @@ describe('SQLite, under the preload', () => {
   });
 });
 
+describe('@libsql/client, under the preload', () => {
+  it("lists a local database's statements through libsql, with the line that asked", async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'apiprofiler-libsql-'));
+    try {
+      const app = fileURLToPath(new URL('./fixtures/libsql.mjs', import.meta.url));
+      const { '/notes': profile } = await runFixture(app, directory);
+      if (profile === undefined) throw new Error('No profile for /notes');
+      const { queries } = profile.collectors['db'] as DbCollector;
+      const source = readFileSync(app, 'utf8').split('\n');
+      const line = (text: string): number => source.findIndex((row) => row.includes(text)) + 1;
+      expect(
+        queries.map(({ system, statement, params, rows, origin }) => [
+          system,
+          statement,
+          params,
+          rows,
+          origin?.line,
+        ]),
+      ).toEqual([
+        [
+          'sqlite',
+          'INSERT INTO notes (body) VALUES (?)',
+          ['first'],
+          undefined,
+          line('INSERT INTO'),
+        ],
+        ['sqlite', 'SELECT * FROM notes WHERE id = ?', [1], 1, line('SELECT * FROM')],
+      ]);
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  }, 60_000);
+});
+
 describe('EXPLAIN QUERY PLAN', () => {
   it('needs a database the application used', async () => {
     await expect(
@@ -147,6 +182,25 @@ describe('EXPLAIN QUERY PLAN', () => {
       params: [3],
     });
     expect(plan).toMatch(/SEARCH orders USING INTEGER PRIMARY KEY/);
+  });
+
+  it('gives the plan of a libsql query', async () => {
+    const Libsql = require('libsql') as new (
+      file: string,
+    ) => { exec(source: string): void; prepare(source: string): { get(): unknown } };
+    new SqliteInstrumentation()
+      .getModuleDefinitions()
+      .find(({ name }) => name === 'libsql')
+      ?.patch?.(Libsql);
+    const db = new Libsql(':memory:');
+    db.exec('CREATE TABLE notes (id INTEGER PRIMARY KEY, body TEXT)');
+    db.prepare('SELECT 1').get();
+    const plan = await explainPlan({
+      system: 'sqlite',
+      statement: 'SELECT * FROM notes WHERE id = ?',
+      params: [1],
+    });
+    expect(plan).toMatch(/SEARCH notes USING INTEGER PRIMARY KEY/);
   });
 
   it('refuses a database it cannot read', async () => {

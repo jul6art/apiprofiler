@@ -79,6 +79,7 @@
   },
   "devDependencies": {
     "@koa/router": "^15.7.1",
+    "@libsql/client": "^0.18.0",
     "@types/better-sqlite3": "^9.6.0",
     "better-sqlite3": "^13.2.0",
     "koa": "^3.3.0",
