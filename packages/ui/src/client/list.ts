@@ -27,6 +27,7 @@ const FILTERS: readonly Filter[] = [
       ['request', 'Requests'],
       ['command', 'Commands'],
       ['job', 'Jobs'],
+      ['schedule', 'Schedules'],
     ],
   },
   {

@@ -134,10 +134,11 @@ rendered from a template and an e-mail.
 - **Share a profile:** Download gives a profile as a JSON file, masked as it was written, to attach
   to a bug report; Open a file, on the list, shows one without its server, and
   `npx apiprofiler import <file.json>` puts it in `.apiprofiler/`, where the MCP server reads it.
-- **Commands and jobs:** `npx apiprofiler run -- node scripts/migrate.js` profiles a script, a
-  migration or a job as a whole, with its exit code. A job a BullMQ worker processes gets a profile
-  of its own, linked to the request that queued it; RabbitMQ and Kafka consumers get a job profile
-  per message too.
+- **Commands, jobs and schedules:** `npx apiprofiler run -- node scripts/migrate.js` profiles a
+  script, a migration or a job as a whole, with its exit code. A job a BullMQ worker processes gets
+  a profile of its own, linked to the request that queued it; RabbitMQ and Kafka consumers get a
+  job profile per message too. Each run of a cron job (cron, which NestJS's schedule module uses,
+  croner, node-cron, node-schedule) gets a `schedule` profile.
 - **In tests:** `profileOf(response)` waits for the profile of a response, for assertions on its
   queries, alerts or errors. It reads responses of fetch, supertest, Fastify's `inject()` and Hono's
   `app.request()`, which are profiled without a server:

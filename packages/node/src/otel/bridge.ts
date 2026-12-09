@@ -46,6 +46,7 @@ import { PassportInstrumentation } from './passport.ts';
 import { PgPoolInstrumentation } from './pg-explain.ts';
 import { PostgresJsInstrumentation } from './postgres-js.ts';
 import { ProfileSpanProcessor } from './processor.ts';
+import { SchedulerInstrumentation } from './schedulers.ts';
 import {
   CACHE_HIT_ATTRIBUTE,
   LINKED_LINK_ATTRIBUTE,
@@ -189,6 +190,8 @@ function instrumentations(runtime: Runtime): Instrumentation[] {
     // Socket.IO: each event received opens a profile; the realtime panel lists them, and the sent ones.
     ...unless('realtime', () => [new SocketIoInstrumentation()]),
     ...unless('mails', () => [new NodemailerInstrumentation(runtime)]),
+    // Each run of a cron job, a profile of type schedule.
+    new SchedulerInstrumentation(),
     // The transitions of the workflow panel.
     ...unless('workflow', () => [new XStateInstrumentation()]),
     // The keys of the translation panel.

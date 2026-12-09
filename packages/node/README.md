@@ -12,8 +12,8 @@ for JavaScript backends (Express, Fastify, NestJS, Hono), with a toolbar, a web 
   OpenTelemetry instrumentations before the application loads its libraries: `http` and `undici`;
   pg, postgres.js, mysql2, mongodb, oracledb, better-sqlite3, libsql and `node:sqlite`, Knex,
   Prisma and Mongoose; ioredis, redis, memcached and cache-manager; amqplib, kafkajs and BullMQ;
-  Socket.IO; nodemailer; passport; i18next; XState; GraphQL; Koa and `@koa/router`; pino, winston
-  and bunyan. Calls to language models are read through `fetch`.
+  Socket.IO; nodemailer; passport; i18next; XState; GraphQL; Koa and `@koa/router`; cron, croner,
+  node-cron and node-schedule (each run of a job, a `schedule` profile); pino, winston and bunyan. Calls to language models are read through `fetch`.
 - Without the preload, an adapter still profiles requests, responses, logs and errors (reduced mode).
 - `dump(value)`, `measure(name, fn)` and `record(panel, entry)` add data to the current profile;
   `watchEvents(emitter)` lists an emitter's events in the events panel.

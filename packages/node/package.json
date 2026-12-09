@@ -82,8 +82,12 @@
     "@libsql/client": "^0.18.0",
     "@types/better-sqlite3": "^9.6.0",
     "better-sqlite3": "^13.2.0",
+    "cron": "^4.4.2",
+    "croner": "^11.1.0",
     "koa": "^3.3.0",
     "mysql2": "^3.26.1",
+    "node-cron": "^4.6.0",
+    "node-schedule": "^2.1.2",
     "postgres": "^4.3.0",
     "postgres3": "npm:postgres@^3.4.11"
   }

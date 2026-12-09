@@ -18,7 +18,7 @@ import { readConfigFile } from './config-file.ts';
 import { watchConsole } from './console.ts';
 import { CpuSampler } from './cpu.ts';
 import { watchEventLoop } from './event-loop.ts';
-import { addSnippets } from './exceptions.ts';
+import { addSnippets, describeError } from './exceptions.ts';
 import { watchGraphql } from './graphql.ts';
 import { watchHttpServer } from './http-server.ts';
 import { watchLlmCalls } from './llm.ts';
@@ -176,6 +176,54 @@ export class Runtime {
       }
     });
     return profile;
+  }
+
+  /**
+   * Runs a scheduled task (a cron job's tick) in a profile of its own, of type `schedule`: what it
+   * does joins the profile, which closes when the task settles. A task that throws or rejects
+   * still does, to the scheduler, after its error went in the profile. Outside a request only: a
+   * task started by a request is part of it.
+   */
+  runScheduled<T>(name: string, task: () => T): T {
+    const current = this.context.getStore();
+    if (current !== undefined && current.isOpen) return task();
+    const profile = this.recorder.open({ type: 'schedule', name });
+    profile.framework = this.framework;
+    const settle = (error?: unknown, failed = false): void => {
+      try {
+        if (failed) {
+          profile.addException(
+            { ...describeError(error, (file) => this.isProfilerFile(file)), source: 'handler' },
+            error,
+          );
+        }
+        profile.end();
+      } catch (failure) {
+        this.reportError(failure);
+      }
+    };
+    let result: T;
+    try {
+      result = this.context.run(profile, task);
+    } catch (error) {
+      settle(error, true);
+      throw error;
+    }
+    if (typeof (result as { then?: unknown } | null)?.then !== 'function') {
+      settle();
+      return result;
+    }
+    // A promise of the same outcome: one rejected still reaches the scheduler.
+    return (result as unknown as Promise<unknown>).then(
+      (value) => {
+        settle();
+        return value;
+      },
+      (error: unknown) => {
+        settle(error, true);
+        throw error;
+      },
+    ) as T;
   }
 
   /** Whether a file is code of the profiler itself: `<package>/dist` or `<package>/src`. */
