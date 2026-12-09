@@ -3,9 +3,9 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import {
-  FileStorage,
   findProjectRoot,
   isProfileToken,
+  openProfileStorage,
   resolveProfileDirectory,
 } from '@apiprofiler/core';
 import { dev, run } from './dev.ts';
@@ -67,7 +67,7 @@ export async function main(argv: readonly string[]): Promise<number> {
         return 2;
       }
       const directory = resolveProfileDirectory();
-      const code = await importProfiles(new FileStorage({ directory }), rest, (line) =>
+      const code = await importProfiles(openProfileStorage({ directory }), rest, (line) =>
         process.stdout.write(`${line}\n`),
       );
       process.stdout.write(`In ${directory}: open the profiler's list, or ask the MCP server.\n`);

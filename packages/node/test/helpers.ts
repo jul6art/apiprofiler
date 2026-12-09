@@ -51,7 +51,7 @@ export async function runFixture(
 ): Promise<Record<string, Profile>> {
   const { spawn } = await import('node:child_process');
   const { fileURLToPath } = await import('node:url');
-  const { FileStorage } = await import('@apiprofiler/core');
+  const { openProfileStorage } = await import('@apiprofiler/core');
   const register = fileURLToPath(new URL('../dist/register.js', import.meta.url));
   const child = spawn(process.execPath, ['--import', register, app], {
     env: { ...process.env, APIPROFILER_DIR: directory, NODE_ENV: 'development', ...env },
@@ -67,7 +67,8 @@ export async function runFixture(
   const code = await new Promise<number | null>((resolve) => child.on('close', resolve));
   if (code !== 0) throw new Error(`The fixture failed (${code}):\n${stderr}`);
   const tokens = JSON.parse(stdout.trim().split('\n').at(-1) ?? '{}') as Record<string, string>;
-  const storage = new FileStorage({ directory });
+  // Files, or the SQLite database the fixture was told to write.
+  const storage = openProfileStorage({ directory });
   const profiles: Record<string, Profile> = {};
   for (const [path, token] of Object.entries(tokens)) {
     const profile = await storage.read(token);

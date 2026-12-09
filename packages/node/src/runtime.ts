@@ -10,7 +10,7 @@ import type {
   ProfileStorage,
   RouteEntry,
 } from '@apiprofiler/core';
-import { FileStorage, findProjectRoot, Recorder } from '@apiprofiler/core';
+import { findProjectRoot, openProfileStorage, Recorder } from '@apiprofiler/core';
 import type { McpActions } from '@apiprofiler/mcp';
 import { CustomCollectors, invalidCollectorName } from './collector.ts';
 import { collectConfig } from './config.ts';
@@ -288,12 +288,13 @@ export class Runtime {
       storage:
         storage !== undefined && 'write' in storage
           ? storage
-          : new FileStorage(
+          : openProfileStorage(
               storage === undefined
                 ? {}
                 : {
                     ...(storage.directory === undefined ? {} : { directory: storage.directory }),
                     ...(storage.retention === undefined ? {} : { retention: storage.retention }),
+                    ...(storage.kind === undefined ? {} : { kind: storage.kind }),
                   },
             ),
       app: this.#app,

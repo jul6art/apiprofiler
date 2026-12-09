@@ -150,6 +150,12 @@ export {
 export type { SerializedNode, SerializedValue, SerializeOptions } from './serialize.ts';
 export { serialize } from './serialize.ts';
 export { normalizeQuery, redactQueryParams, sensitiveParamPositions } from './sql.ts';
+export type {
+  ProfileStorageOptions,
+  SqliteStorageOptions,
+  StorageKind,
+} from './sqlite-storage.ts';
+export { openProfileStorage, SQLITE_FILE, SqliteStorage } from './sqlite-storage.ts';
 export { isApplicationFile, parseStack } from './stack.ts';
 export type { ProfileQuery, ProfileStorage, Retention } from './storage.ts';
 export {

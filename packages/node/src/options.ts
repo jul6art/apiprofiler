@@ -1,5 +1,11 @@
 import type { IncomingMessage } from 'node:http';
-import type { ProfileStorage, RedactOptions, Retention, Thresholds } from '@apiprofiler/core';
+import type {
+  ProfileStorage,
+  RedactOptions,
+  Retention,
+  StorageKind,
+  Thresholds,
+} from '@apiprofiler/core';
 import { DEFAULT_ALLOWED_HOSTS } from '@apiprofiler/core';
 import type { Collector, CollectorDefinition } from './collector.ts';
 
@@ -38,7 +44,12 @@ export interface ProfilerOptions {
   /** A storage, or the folder and retention of the file storage. */
   readonly storage?:
     | ProfileStorage
-    | { readonly directory?: string; readonly retention?: Partial<Retention> };
+    | {
+        readonly directory?: string;
+        readonly retention?: Partial<Retention>;
+        /** `files` (two a profile, the default) or `sqlite` (one database); APIPROFILER_STORAGE. */
+        readonly kind?: StorageKind;
+      };
   /** Requests that are not profiled, added to the defaults (static files, health probes). */
   readonly ignore?: readonly IgnoreRule[];
   readonly capture?: {

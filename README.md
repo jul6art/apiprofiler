@@ -175,12 +175,16 @@ rendered from a template and an e-mail.
   masked before anything is written, and nothing is sent anywhere.
   Turning it on in production takes `APIPROFILER_ENABLED=1` and an access token, `APIPROFILER_TOKEN`,
   which the UI and the MCP server then require.
+- **Storage:** two files a profile in `.apiprofiler/` (the last 500, a day at most), or one SQLite
+  database, `.apiprofiler/profiles.db`, with `APIPROFILER_STORAGE=sqlite` (or
+  `storage: { kind: 'sqlite' }`), through Node's own `node:sqlite`; the CLI and the MCP server read
+  whichever the folder holds.
 
 ## Packages
 
 | Package                                                | Role                                                                        | Status |
 | ------------------------------------------------------ | --------------------------------------------------------------------------- | ------ |
-| `@apiprofiler/core`                                    | Profile model, recorder, detections, masking, file storage                  | built  |
+| `@apiprofiler/core`                                    | Profile model, recorder, detections, masking, file and SQLite storage       | built  |
 | `@apiprofiler/node`                                    | Preload: OpenTelemetry instrumentations, diagnostics channels, generic mode | built  |
 | `@apiprofiler/express`, `/fastify`, `/nestjs`, `/hono` | Framework adapters, all passing one test suite                              | built  |
 | `@apiprofiler/ui`                                      | Web UI, precompiled, served locally                                         | built  |

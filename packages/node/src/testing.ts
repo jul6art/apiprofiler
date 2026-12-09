@@ -1,5 +1,5 @@
 import type { Profile, ProfileStorage } from '@apiprofiler/core';
-import { FileStorage, isProfileToken } from '@apiprofiler/core';
+import { isProfileToken, openProfileStorage } from '@apiprofiler/core';
 import { getRuntime } from './runtime.ts';
 
 /**
@@ -40,7 +40,7 @@ export async function profileOf(
     );
   }
   if (!isProfileToken(token)) throw new Error(`Not a profile token: ${token}`);
-  const storage = options.storage ?? getRuntime()?.storage ?? new FileStorage();
+  const storage = options.storage ?? getRuntime()?.storage ?? openProfileStorage();
   const timeoutMs = options.timeoutMs ?? 5000;
   const deadline = Date.now() + timeoutMs;
   let delay = 5;

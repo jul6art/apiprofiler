@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process';
 import { readFileSync } from 'node:fs';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, readdir, rm } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -94,6 +94,23 @@ describe('SQLite, under the preload', () => {
     );
     expect(listed[1]?.origin?.line).toBe(lineOf('WHERE user_id = :user'));
   });
+});
+
+describe('the profiles kept in SQLite', () => {
+  it('go to one database with APIPROFILER_STORAGE=sqlite, read back as files are', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'apiprofiler-sqlite-storage-'));
+    try {
+      const profiles = await runFixture(APP, directory, { APIPROFILER_STORAGE: 'sqlite' });
+      const better = profiles['/better'];
+      if (better === undefined) throw new Error('No profile for /better');
+      expect((better.collectors['db'] as DbCollector).queries).toHaveLength(4);
+      const files = await readdir(directory);
+      expect(files).toContain('profiles.db');
+      expect(files.filter((name) => name.endsWith('.json'))).toEqual([]);
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  }, 60_000);
 });
 
 describe('@libsql/client, under the preload', () => {

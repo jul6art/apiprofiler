@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import type { ProfileStorage } from '@apiprofiler/core';
-import { ALERT_CODES, FileStorage, isProfileToken, PROFILE_TYPES } from '@apiprofiler/core';
+import { ALERT_CODES, isProfileToken, openProfileStorage, PROFILE_TYPES } from '@apiprofiler/core';
 import type { CallToolResult, ReadResourceResult } from '@modelcontextprotocol/server';
 import { createMcpHandler, McpServer, ResourceTemplate } from '@modelcontextprotocol/server';
 import { StdioServerTransport } from '@modelcontextprotocol/server/stdio';
@@ -402,7 +402,7 @@ export interface StdioOptions {
 
 /** Serves the profiles of a folder over stdio, for `apiprofiler mcp`. */
 export async function serveStdio(options: StdioOptions = {}): Promise<McpServer> {
-  const storage = new FileStorage(
+  const storage = openProfileStorage(
     options.directory === undefined ? {} : { directory: options.directory },
   );
   const server = createProfilerMcpServer({

@@ -9,7 +9,9 @@ import {
   FileStorage,
   findProjectRoot,
   MemoryStorage,
+  openProfileStorage,
   resolveProfileDirectory,
+  SqliteStorage,
 } from '../src/index.ts';
 import { APP } from './helpers.ts';
 
@@ -66,6 +68,25 @@ const storages: [
         storage: new FileStorage({ directory, now: () => now.value, pruneIntervalMs: 0 }),
         now,
         cleanup: () => rm(directory, { recursive: true, force: true }),
+      };
+    },
+  ],
+  [
+    'SqliteStorage',
+    async () => {
+      const directory = await mkdtemp(join(tmpdir(), 'apiprofiler-'));
+      const now = { value: BASE_TIME + 10_000 };
+      const storage = new SqliteStorage({
+        file: join(directory, 'profiles.db'),
+        now: () => now.value,
+      });
+      return {
+        storage,
+        now,
+        cleanup: async () => {
+          storage.close();
+          await rm(directory, { recursive: true, force: true });
+        },
       };
     },
   ],
@@ -250,5 +271,45 @@ describe('FileStorage', () => {
     expect(resolveProfileDirectory(nested, { APIPROFILER_DIR: '/tmp/profiles' })).toBe(
       '/tmp/profiles',
     );
+  });
+});
+
+describe('openProfileStorage', () => {
+  let directory: string;
+
+  beforeEach(async () => {
+    directory = await mkdtemp(join(tmpdir(), 'apiprofiler-'));
+  });
+
+  afterEach(async () => {
+    await rm(directory, { recursive: true, force: true });
+  });
+
+  it('keeps files unless SQLite is asked for, or the folder already holds its database', () => {
+    expect(openProfileStorage({ directory }, {})).toBeInstanceOf(FileStorage);
+    const asked = openProfileStorage({ directory }, { APIPROFILER_STORAGE: 'sqlite' });
+    expect(asked).toBeInstanceOf(SqliteStorage);
+    // Written by the application: the CLI and the MCP server read it without being told.
+    (asked as SqliteStorage).writeSync(makeProfiles(1)[0] as Profile);
+    (asked as SqliteStorage).close();
+    expect(openProfileStorage({ directory }, {})).toBeInstanceOf(SqliteStorage);
+    expect(openProfileStorage({ directory, kind: 'files' }, {})).toBeInstanceOf(FileStorage);
+  });
+
+  it('shares one database between a writer and a reader, as the application and the CLI do', async () => {
+    const file = join(directory, 'profiles.db');
+    const writer = new SqliteStorage({ file, now: () => BASE_TIME });
+    const reader = new SqliteStorage({ file, now: () => BASE_TIME });
+    const [first, second] = makeProfiles(2) as [Profile, Profile];
+    await writer.write(first);
+    expect((await reader.list()).map((header) => header.token)).toEqual([first.token]);
+    await writer.write(second);
+    expect((await reader.list()).map((header) => header.token)).toEqual([
+      second.token,
+      first.token,
+    ]);
+    expect(await reader.read(second.token)).toEqual(second);
+    writer.close();
+    reader.close();
   });
 });
