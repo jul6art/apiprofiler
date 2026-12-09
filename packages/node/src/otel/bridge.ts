@@ -232,10 +232,7 @@ interface Patchable {
  */
 function guarded(runtime: Runtime, list: Instrumentation[]): Instrumentation[] {
   for (const instrumentation of list) {
-    // The definitions the instrumentation patches with: getModuleDefinitions() builds new ones.
-    const modules = (instrumentation as unknown as { _modules?: unknown })._modules;
-    const definitions = Array.isArray(modules) ? (modules as Patchable[]) : [];
-    for (const definition of definitions) {
+    for (const definition of definitionsOf(instrumentation) as Patchable[]) {
       for (const target of [definition, ...(definition.files ?? [])]) {
         const patch = target.patch;
         if (typeof patch !== 'function') continue;
