@@ -136,6 +136,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          # The lowest Express 4 announced, which express-generator's projects ask for (~4.16.1).
+          - name: Express 4.16
+            install: "express4@npm:express@4.16.4"
+            tests: packages/express
           - name: NestJS 10
             install: "@nestjs/common@10 @nestjs/core@10 @nestjs/platform-express@10 @nestjs/passport@10"
             tests: packages/nestjs
