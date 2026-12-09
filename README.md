@@ -23,9 +23,10 @@ UI; coding agents read the same profiles through an MCP server.
 
 ## Status
 
-**1.0.0 on npm.** 1.0 brings the rest of the Symfony
-WebProfiler's panels, `profileOf()` for tests and the MCP action tools. At the root of a project on
-Express, Fastify, NestJS, Hono or plain `node:http`:
+**1.1.0 on npm.** 1.1 adds the LLM calls, CPU, translation, serializer, workflow, migrations,
+notifier and realtime panels, panels of your own, SQLite, postgres.js and Koa, and Hono, Express and
+Fastify under Bun and Deno. At the root of a project on Express, Fastify, NestJS, Hono or plain
+`node:http`:
 
 ```shell
 npm init @apiprofiler
