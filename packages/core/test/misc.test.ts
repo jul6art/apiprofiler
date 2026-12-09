@@ -189,6 +189,46 @@ describe('categoryTimes', () => {
 });
 
 describe('diagnose', () => {
+  it('takes no transaction control or session setting for a duplicate or an N+1', () => {
+    const query = (id: number, statement: string) => ({
+      id,
+      system: 'postgresql',
+      statement,
+      normalized: statement,
+      params: [],
+      start: id,
+      durationMs: 1,
+    });
+    const transactions = Array.from({ length: 6 }, (_, index) => [
+      query(index * 4 + 1, 'BEGIN;'),
+      query(index * 4 + 2, `SAVEPOINT s${index}`),
+      query(index * 4 + 3, 'RELEASE SAVEPOINT s'),
+      query(index * 4 + 4, 'COMMIT;'),
+    ]).flat();
+    const settings = [
+      query(
+        100,
+        "SET client_min_messages TO warning;SET TIME ZONE INTERVAL '+00:00' HOUR TO MINUTE;",
+      ),
+      query(
+        101,
+        "SET client_min_messages TO warning;SET TIME ZONE INTERVAL '+00:00' HOUR TO MINUTE;",
+      ),
+      query(102, 'START TRANSACTION'),
+      query(103, 'START TRANSACTION'),
+      query(104, 'ROLLBACK'),
+      query(105, 'ROLLBACK'),
+    ];
+    expect(diagnose({ durationMs: 10, db: { queries: [...transactions, ...settings] } })).toEqual(
+      [],
+    );
+    // A query that only starts with such a word is still one.
+    const selects = [query(200, 'SELECT * FROM settings'), query(201, 'SELECT * FROM settings')];
+    expect(
+      diagnose({ durationMs: 10, db: { queries: selects } }).map((alert) => alert.code),
+    ).toEqual(['duplicate-query']);
+  });
+
   it('reports duplicates, event loop blocks, overhead and deprecations in a stable order', () => {
     const query = {
       system: 'mysql',

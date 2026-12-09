@@ -80,8 +80,10 @@ export function diagnose(
   const alerts: Alert[] = [];
   const queries = input.db?.queries ?? [];
 
-  alerts.push(...detectNPlusOne(queries, thresholds));
-  alerts.push(...detectDuplicates(queries));
+  // A transaction's BEGIN and COMMIT, a connection's SET: the same text each time, by design.
+  const repeatable = queries.filter((query) => !isControlStatement(query.statement));
+  alerts.push(...detectNPlusOne(repeatable, thresholds));
+  alerts.push(...detectDuplicates(repeatable));
   alerts.push(...detectSlowQueries(queries, thresholds));
   alerts.push(...detectResolverLoops(input.graphql?.resolvers ?? [], thresholds));
   // A call to a language model has alerts of its own.
@@ -231,6 +233,18 @@ export function alertCodes(alerts: readonly Alert[]): (AlertCode | CustomAlertCo
     .map((alert) => alert.code)
     .filter((code): code is CustomAlertCode => code.includes('/'));
   return [...builtIn, ...new Set(custom)];
+}
+
+/**
+ * Statements that run the same each time and fetch nothing: transaction control (BEGIN, START
+ * TRANSACTION, COMMIT, ROLLBACK, savepoints) and a session's settings (SET, RESET), which ORMs send
+ * on each new connection. Two transactions are not a duplicate query.
+ */
+const CONTROL_STATEMENT =
+  /^\s*(?:BEGIN|START\s+TRANSACTION|COMMIT|END|ROLLBACK|ABORT|SAVEPOINT|RELEASE|SET|RESET|DISCARD|DEALLOCATE)\b/i;
+
+function isControlStatement(statement: string): boolean {
+  return CONTROL_STATEMENT.test(statement);
 }
 
 function detectNPlusOne(queries: readonly QueryRecord[], thresholds: Thresholds): Alert[] {
