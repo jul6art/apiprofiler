@@ -8,6 +8,8 @@ export const LINKED_TOKEN_ATTRIBUTE = 'apiprofiler.linked_token';
 export const LINKED_LINK_ATTRIBUTE = 'apiprofiler.linked_link';
 /** On a command a client sends again (ioredis' offline queue, a retry): the first span is the call. */
 export const RESENT_ATTRIBUTE = 'apiprofiler.resent';
+/** The parameters of a query, as a JSON array, from a driver that names none (SQLite). */
+export const PARAMS_ATTRIBUTE = 'apiprofiler.db.params';
 /** On the read of a cache key: whether it was found. */
 export const CACHE_HIT_ATTRIBUTE = 'apiprofiler.cache.hit';
 

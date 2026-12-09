@@ -118,7 +118,7 @@ describe('the explain route of the database panel', () => {
         startTime: 0,
         durationMs: 1,
       });
-      profile.addQuery({ system: 'mysql', statement: 'SELECT 1', startTime: 0, durationMs: 1 });
+      profile.addQuery({ system: 'mongodb', statement: 'find', startTime: 0, durationMs: 1 });
       profile.end();
       await runtime.recorder.flush();
       const post = (id: number): Promise<Response | undefined> =>
@@ -137,7 +137,7 @@ describe('the explain route of the database panel', () => {
       expect((await body(explained))['plan']).toMatch(/items/);
       const refused = await post(2);
       expect(refused?.status).toBe(422);
-      expect((await body(refused))['error']).toMatch(/Only PostgreSQL/);
+      expect((await body(refused))['error']).toMatch(/are explained, not mongodb ones/);
     } finally {
       await runtime.stop();
     }

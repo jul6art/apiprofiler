@@ -20,6 +20,7 @@ import {
   LINKED_LINK_ATTRIBUTE,
   LINKED_TOKEN_ATTRIBUTE,
   number,
+  PARAMS_ATTRIBUTE,
   parentSpanId,
   RESENT_ATTRIBUTE,
   scopeName,
@@ -264,7 +265,7 @@ export class ProfileSpanProcessor implements SpanProcessor {
 
     if (category === 'db' && entry.query === true && entry.wrapsQuery !== true) {
       const statement = text(attributes, 'db.query.text', 'db.statement') ?? span.name;
-      const values = attributes['db.postgresql.values'];
+      const values = attributes['db.postgresql.values'] ?? jsonArray(attributes[PARAMS_ATTRIBUTE]);
       const operation = text(attributes, 'db.operation.name', 'db.operation');
       const database = text(attributes, 'db.namespace', 'db.name');
       const rows = number(attributes, 'db.response.returned_rows');
@@ -468,6 +469,17 @@ function brokerOf(span: Span): Entry['broker'] {
   if (scopeName(span) === BULLMQ_SCOPE)
     return span.kind === SpanKind.CONSUMER ? 'consumer' : 'internal';
   return undefined;
+}
+
+/** An array written as JSON in an attribute, or undefined. */
+function jsonArray(value: unknown): unknown[] | undefined {
+  if (typeof value !== 'string') return undefined;
+  try {
+    const parsed: unknown = JSON.parse(value);
+    return Array.isArray(parsed) ? parsed : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 function originEntry(origin: CodeLocation | undefined): { origin?: CodeLocation } {

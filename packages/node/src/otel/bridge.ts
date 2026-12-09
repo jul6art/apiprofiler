@@ -48,6 +48,7 @@ import {
   RESENT_ATTRIBUTE,
   rawHeader,
 } from './spans.ts';
+import { SqliteInstrumentation } from './sqlite.ts';
 import { XStateInstrumentation } from './xstate.ts';
 
 /**
@@ -120,6 +121,7 @@ function instrumentations(runtime: Runtime): Instrumentation[] {
       new MySQL2Instrumentation(),
       new MongoDBInstrumentation(),
       new OracleInstrumentation(),
+      new SqliteInstrumentation(),
       // ORMs over a driver: their spans wrap the driver's, which the database panel keeps.
       new KnexInstrumentation(),
       mongooseInstrumentation(),

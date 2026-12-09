@@ -24,7 +24,8 @@ import { watchLlmCalls } from './llm.ts';
 import { migrationFolders, readMigrations } from './migrations.ts';
 import type { ProfilerOptions, ResolvedOptions } from './options.ts';
 import { resolveOptions } from './options.ts';
-import { explainPostgres, hasPgPool, queryPostgres } from './otel/pg-explain.ts';
+import { explainPlan } from './otel/explain.ts';
+import { hasPgPool, queryPostgres } from './otel/pg-explain.ts';
 import { watchProcess } from './process.ts';
 import { Redirects } from './redirects.ts';
 import { stopLocalServer } from './server.ts';
@@ -103,7 +104,7 @@ export class Runtime {
     if (this.#mcpActions?.allowedHosts !== this.options.allowedHosts) {
       this.#mcpActions = {
         replay: true,
-        explain: ({ system, statement, params }) => explainPostgres(system, statement, params),
+        explain: explainPlan,
         allowedHosts: this.options.allowedHosts,
       };
     }

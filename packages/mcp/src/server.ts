@@ -285,7 +285,7 @@ export function createProfilerMcpServer(options: McpServerOptions): McpServer {
       {
         title: 'Explain a query',
         description:
-          "The execution plan of a recorded SQL query (PostgreSQL), from the application's database, with EXPLAIN and without running the query. Turned on by the mcp.actions option.",
+          "The execution plan of a recorded SQL query (PostgreSQL or SQLite), from the application's database, with EXPLAIN and without running the query. Turned on by the mcp.actions option.",
         inputSchema: z.object({
           token,
           queryId: z.number().int().min(1).describe('The id of the query in the db panel.'),

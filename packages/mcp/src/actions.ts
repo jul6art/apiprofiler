@@ -8,6 +8,8 @@ export interface ExplainInput {
   readonly system: string;
   readonly statement: string;
   readonly params: readonly unknown[];
+  /** The database the query ran on, as the profile names it: a SQLite file, say. */
+  readonly database?: string;
 }
 
 /** Explains a query without running it; resolves with the plan, as text. */
@@ -153,6 +155,7 @@ export async function explainQuery(
       system: query.system,
       statement: query.statement,
       params: query.params ?? [],
+      ...(query.database === undefined ? {} : { database: query.database }),
     });
     return {
       message: `The plan of query ${query.id} of profile ${found.token} (${query.system}), from EXPLAIN without running it, is in data.plan.`,

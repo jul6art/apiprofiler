@@ -1055,6 +1055,9 @@ function dbPanel(profile: Profile, db: DbCollector, canExplain: boolean): Child 
   ];
 }
 
+/** The databases the explain route reads: the node package's EXPLAINED_SYSTEMS. */
+const EXPLAINED = new Set(['postgresql', 'sqlite']);
+
 function queryRow(token: string, row: QueryRow, canExplain: boolean): HTMLElement {
   const [first] = row.queries;
   if (first === undefined) return h('tr');
@@ -1063,7 +1066,7 @@ function queryRow(token: string, row: QueryRow, canExplain: boolean): HTMLElemen
   const time = row.queries.reduce((sum, query) => sum + query.durationMs, 0);
   const actions: Node[] = [];
   const plan = h('div', { class: 'plan' });
-  if (canExplain && first.system === 'postgresql') {
+  if (canExplain && EXPLAINED.has(first.system)) {
     actions.push(
       h(
         'button',
