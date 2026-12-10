@@ -23,6 +23,19 @@ describe('Recorder', () => {
     expect(stored?.collectors['request']).toBeDefined();
   });
 
+  it('counts the queries of its Server-Timing in plain English', () => {
+    const { recorder } = createTestRecorder();
+    const profile = recorder.open({ type: 'request' });
+    profile.addQuery({ system: 'postgresql', statement: 'SELECT 1', startTime: 0, durationMs: 1 });
+    expect(profile.timings().parts).toEqual([
+      { name: 'db', durationMs: 1, description: '1 query' },
+    ]);
+    profile.addQuery({ system: 'postgresql', statement: 'SELECT 2', startTime: 1, durationMs: 2 });
+    expect(profile.timings().parts).toEqual([
+      { name: 'db', durationMs: 3, description: '2 queries' },
+    ]);
+  });
+
   it('writes a request profile with its summary, after the current tick', async () => {
     const { recorder, storage, clock } = createTestRecorder();
     const profile = recorder.open({ type: 'request' });

@@ -1192,7 +1192,7 @@ export class ActiveProfile {
   timings(): { readonly totalMs: number; readonly parts: readonly ServerTimingPart[] } {
     const part = (
       name: string,
-      what: string,
+      [one, many]: readonly [string, string],
       durations: readonly number[],
     ): ServerTimingPart | undefined =>
       durations.length === 0
@@ -1200,29 +1200,29 @@ export class ActiveProfile {
         : {
             name,
             durationMs: sum([...durations]),
-            description: `${durations.length} ${what}${durations.length === 1 ? '' : 's'}`,
+            description: `${durations.length} ${durations.length === 1 ? one : many}`,
           };
     return {
       totalMs: this.#recorder.now() - this.startTime,
       parts: [
         part(
           'db',
-          'query',
+          ['query', 'queries'],
           this.#queries.map((query) => query.durationMs),
         ),
         part(
           'http',
-          'call',
+          ['call', 'calls'],
           this.#calls.map((call) => call.durationMs),
         ),
         part(
           'cache',
-          'command',
+          ['command', 'commands'],
           this.#cacheCalls.map((call) => call.durationMs),
         ),
         part(
           'llm',
-          'call',
+          ['call', 'calls'],
           this.#llmCalls.map((call) => call.durationMs),
         ),
       ].filter((entry): entry is ServerTimingPart => entry !== undefined),
