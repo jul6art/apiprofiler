@@ -21,12 +21,11 @@ Every request, command or job produces one profile, identified by a token: reque
 timeline, SQL, outgoing HTTP, logs, exceptions, configuration. Developers read it in a toolbar and a web
 UI; coding agents read the same profiles through an MCP server.
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset=".github/assets/profile-dark.png">
-  <img src=".github/assets/profile.png" alt="The profile of one request of the demo in the apiprofiler UI: the band with its status, time, query, log, e-mail and memory, an alert for a missing translation, the timeline of its middlewares, handler and SQL query, and its fifteen panels: request and response, performance, exception, logs, database, HTTP client, e-mails, workflow, translation, serializer, events, debug, security, routing and configuration.">
-</picture>
+<p align="center">
+  <img src=".github/assets/demo.gif" alt="The demo in a browser: a page loads an order with fetch() and its toolbar lists the call; the list of profiles shows a request flagged n+1; its profile opens on the database panel, where the same query ran 8 times, then on its timeline.">
+</p>
 
-<p align="center"><sub>One request of the demo (<code>npm run demo</code>): fifteen panels, from its SQL to the e-mail it sent and the translation it missed.</sub></p>
+<p align="center"><sub>The demo (<code>npm run demo</code>): the toolbar of a page and the fetch() call it made, the list of profiles, a request with an N+1, its database panel, its timeline.</sub></p>
 
 ## Status
 
@@ -61,6 +60,11 @@ rendered from a template and an e-mail.
   versions. Another framework: [writing an adapter](docs/adapters.md) takes a few hooks.
 - **Collection:** automatic, through OpenTelemetry instrumentations and Node.js diagnostics channels —
   no database client to wrap, no middleware to write for each library.
+
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset=".github/assets/database-dark.png">
+    <img src=".github/assets/database.png" alt="The database panel of a request of the demo: 9 queries, one N+1 group, and the same SELECT * FROM items WHERE order_id = $1 run 8 times from line 178 of the demo's server, with a button to copy it with its values.">
+  </picture>
 - **Install:** one command, which detects the framework and shows every change before writing it:
 
   ```shell
@@ -131,10 +135,19 @@ rendered from a template and an e-mail.
 
   Every piece of code has its Copy button: queries with their values, the request as cURL, logs,
   stacks, and an error as Markdown for an agent.
+
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset=".github/assets/profile-dark.png">
+    <img src=".github/assets/profile.png" alt="The profile of one request of the demo in the apiprofiler UI: the band with its status, time, query, log, e-mail and memory, an alert for a missing translation, the timeline of its middlewares, handler and SQL query, and its fifteen panels: request and response, performance, exception, logs, database, HTTP client, e-mails, workflow, translation, serializer, events, debug, security, routing and configuration.">
+  </picture>
+
+  <sub>One request of the demo: fifteen panels, from its SQL to the e-mail it sent and the translation it missed.</sub>
 - **Toolbar:** with an adapter, HTML pages get a bar at the bottom with the figures of their profile
   and the fetch and XHR calls they make, each linked to its own profile; a page reached through a
   redirect links to the redirect's profile. A frontend served by Vite gets the same bar, listing its
   calls to the API, with `@apiprofiler/vite`.
+
+  <img src=".github/assets/toolbar.png" alt="The bottom of a page of the demo: the toolbar with the page's status, time and queries, and above it the list of the requests the page made with fetch(), here GET /api/orders/3 with its time and the link to its profile.">
 - **Before and after:** the Compare button of a profile sets it against an earlier profile of the
   same route: duration, queries and outgoing calls added or gone, new exceptions and logs, alerts
   fixed or raised. The proof that a change of code did what it should.
