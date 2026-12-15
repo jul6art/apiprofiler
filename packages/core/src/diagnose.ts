@@ -286,9 +286,13 @@ function detectNPlusOne(queries: readonly QueryRecord[], thresholds: Thresholds)
 }
 
 /**
- * The query whose rows a repeated one loops over: an earlier query, finished before the first
- * repetition, that returned as many rows as there are repetitions, all of them sent from one line
+ * The query whose rows a repeated one loops over: the latest query started before the first
+ * repetition that returned as many rows as there are repetitions, all of them sent from one line
  * (or none saying where). Two repetitions at least: one lookup after a one-row result is no loop.
+ *
+ * Starts, not ends: a query's start is taken once the profiler has handled the span's opening, its
+ * duration is the span's own, so a start plus a duration can overrun the next query's start when
+ * that handling is slow (a busy machine), while the order of the starts holds.
  */
 function rowSource(
   queries: readonly QueryRecord[],
@@ -298,12 +302,12 @@ function rowSource(
   if (first === undefined || group.length < 2) return undefined;
   const lines = new Set(group.map(({ origin }) => origin && `${origin.file}:${origin.line}`));
   if (lines.size > 1) return undefined;
+  const firstStart = group.reduce((start, query) => Math.min(start, query.start), first.start);
   let source: QueryRecord | undefined;
   for (const query of queries) {
-    const end = query.start + query.durationMs;
     if (query.rows !== group.length || query.normalized === first.normalized) continue;
-    if (end > first.start) continue;
-    if (source === undefined || end > source.start + source.durationMs) source = query;
+    if (query.start >= firstStart) continue;
+    if (source === undefined || query.start > source.start) source = query;
   }
   return source;
 }

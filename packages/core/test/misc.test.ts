@@ -231,13 +231,13 @@ describe('diagnose', () => {
 
   describe('below the N+1 threshold', () => {
     const line = (number: number): CodeLocation => ({ file: '/app/orders.js', line: number });
-    const orders = (rows: number, durationMs = 2): QueryRecord => ({
+    const orders = (rows: number, start = 0): QueryRecord => ({
       id: 1,
       system: 'postgresql',
       statement: 'SELECT * FROM orders',
       normalized: 'SELECT * FROM orders',
-      start: 0,
-      durationMs,
+      start,
+      durationMs: 2,
       rows,
       origin: line(10),
     });
@@ -286,10 +286,15 @@ describe('diagnose', () => {
       expect(alerts([orders(1), ...items(1)])).toEqual([]);
     });
 
-    it('needs as many rows as runs, returned before the first run', () => {
+    it('needs as many rows as runs, from a query started before the first run', () => {
       expect(alerts([orders(5), ...items(4)])).toEqual([]);
       expect(alerts([orders(3), ...items(4)])).toEqual([]);
       expect(alerts([orders(4, 11), ...items(4)])).toEqual([]);
+      // A start is taken once the profiler has handled the span's opening: on a busy machine, the
+      // query's start plus its duration can overrun the next start. The order of starts holds.
+      expect(
+        alerts([{ ...orders(4), durationMs: 11 }, ...items(4)]).map(({ code }) => code),
+      ).toEqual(['n+1']);
       expect(alerts(items(4))).toEqual([]);
     });
 
