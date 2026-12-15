@@ -157,7 +157,15 @@ function instrumentations(runtime: Runtime): Instrumentation[] {
       }),
     ]),
     ...unless('db', () => [
-      new PgInstrumentation({ enhancedDatabaseReporting: true }),
+      new PgInstrumentation({
+        enhancedDatabaseReporting: true,
+        // The rows a statement returned, as for mysql2: the N+1 detection compares a repeated
+        // query's count with them. A statement without a result set (an UPDATE) has no fields.
+        responseHook: (span, { data }) => {
+          if (Array.isArray(data.rows) && data.fields?.length > 0)
+            span.setAttribute('db.response.returned_rows', data.rows.length);
+        },
+      }),
       new PgPoolInstrumentation(),
       new MySQL2Instrumentation({
         responseHook: (span, { queryResults }) => {

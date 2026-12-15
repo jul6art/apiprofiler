@@ -79,6 +79,9 @@ describe('the preload', () => {
     expect(profile.summary.counts.queries).toBe(6);
     const n1 = profile.alerts.find((alert) => alert.code === 'n+1');
     expect(n1?.origin?.file).toBe(APP);
+    // The rows of a SELECT, none for an UPDATE without RETURNING.
+    expect(queries[0]?.rows).toBe(0);
+    expect(queries[5]).not.toHaveProperty('rows');
   });
 
   it('builds a timeline whose spans start after the request and nest under it', async () => {
