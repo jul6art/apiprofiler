@@ -43,6 +43,8 @@ const client = new pg.Client({
 });
 await client.connect();
 await client.query('CREATE TABLE items (id int, order_id int, password text)');
+await client.query('CREATE TABLE orders (id int)');
+await client.query('INSERT INTO orders VALUES (1), (2), (3), (4)');
 
 // A pg.Pool, on a database of its own: each query checks a client out (pg-pool.connect).
 const poolDb = await PGlite.create();
@@ -163,6 +165,13 @@ const app = createServer(async (request, response) => {
     }
     await client.query('UPDATE items SET password = $1 WHERE id = $2', ['secret', 1]);
     response.end('orders');
+  } else if (request.url === '/four-orders') {
+    // Four orders, below the N+1 threshold: one lookup per row of the first query.
+    const { rows } = await client.query('SELECT * FROM orders ORDER BY id');
+    for (const order of rows) {
+      await client.query('SELECT * FROM items WHERE order_id = $1', [order.id]);
+    }
+    response.end('four orders');
   } else if (request.url === '/proxy') {
     const upstreamResponse = await fetch(`http://127.0.0.1:${upstreamPort}/data`);
     response.end(await upstreamResponse.text());
@@ -246,6 +255,7 @@ for (const path of scenario === 'crash'
   ? ['/orders', '/crash']
   : [
       '/orders',
+      '/four-orders',
       '/proxy',
       '/fail',
       '/logs',

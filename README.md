@@ -94,8 +94,9 @@ rendered from a template and an e-mail.
     to zoom in, with a view of your code only;
   - database: PostgreSQL (pg and postgres.js), MySQL, MongoDB and Oracle drivers, SQLite
     (better-sqlite3, `node:sqlite`, and libsql for @libsql/client's local databases), with Knex,
-    Prisma, TypeORM, Sequelize, Drizzle or Mongoose over them, each query listed once, and N+1,
-    duplicate and slow query detection;
+    Prisma, TypeORM, Sequelize, Drizzle or Mongoose over them, each query listed once, and N+1
+    (down to a loop of two, when a query runs once per row of an earlier one), duplicate and slow
+    query detection;
   - outgoing HTTP, with an alert for an endpoint called once per item of a list and for the same
     GET sent twice; `dump()`, routing (the matched route and the whole table), security (the user,
     their roles, the passport strategies tried and the decision of each NestJS guard),

@@ -84,6 +84,19 @@ describe('the preload', () => {
     expect(queries[5]).not.toHaveProperty('rows');
   });
 
+  it('reports an N+1 below the threshold when the query ran once per row of an earlier one', async () => {
+    const profile = await read(storage, tokens['/four-orders']);
+    const queries = (profile.collectors['db'] as DbCollector).queries;
+    expect(queries.map((query) => [query.statement, query.rows])).toEqual([
+      ['SELECT * FROM orders ORDER BY id', 4],
+      ...Array(4).fill(['SELECT * FROM items WHERE order_id = $1', 0]),
+    ]);
+    const n1 = profile.alerts.find((alert) => alert.code === 'n+1');
+    expect(n1?.message).toMatch(/^The same query ran 4 times, once per row of query 1 /);
+    expect(n1?.evidence).toMatchObject({ count: 4, parentQueryId: 1 });
+    expect(n1?.origin?.file).toBe(APP);
+  });
+
   it('builds a timeline whose spans start after the request and nest under it', async () => {
     const profile = await read(storage, tokens['/orders']);
     const [root, ...children] = profile.spans;

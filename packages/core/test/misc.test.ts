@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { SpanRecord } from '../src/index.ts';
+import type { CodeLocation, QueryRecord, SpanRecord } from '../src/index.ts';
 import {
   captureBody,
   categoryTimes,
@@ -227,6 +227,97 @@ describe('diagnose', () => {
     expect(
       diagnose({ durationMs: 10, db: { queries: selects } }).map((alert) => alert.code),
     ).toEqual(['duplicate-query']);
+  });
+
+  describe('below the N+1 threshold', () => {
+    const line = (number: number): CodeLocation => ({ file: '/app/orders.js', line: number });
+    const orders = (rows: number, durationMs = 2): QueryRecord => ({
+      id: 1,
+      system: 'postgresql',
+      statement: 'SELECT * FROM orders',
+      normalized: 'SELECT * FROM orders',
+      start: 0,
+      durationMs,
+      rows,
+      origin: line(10),
+    });
+    // The items of each order, one query each, from line 12 unless told otherwise.
+    const items = (
+      count: number,
+      at: (index: number) => CodeLocation | undefined = () => line(12),
+    ) =>
+      Array.from({ length: count }, (_, index): QueryRecord => {
+        const origin = at(index);
+        return {
+          id: index + 2,
+          system: 'postgresql',
+          statement: 'SELECT * FROM items WHERE order_id = $1',
+          normalized: 'SELECT * FROM items WHERE order_id = ?',
+          params: [index + 1],
+          start: 10 + index * 2,
+          durationMs: 1,
+          rows: 3,
+          ...(origin === undefined ? {} : { origin }),
+        };
+      });
+    const alerts = (queries: QueryRecord[]) => diagnose({ durationMs: 50, db: { queries } });
+
+    it('reports a query run once per row of an earlier one, from one line', () => {
+      expect(alerts([orders(4), ...items(4)])).toEqual([
+        {
+          code: 'n+1',
+          severity: 'warning',
+          message:
+            'The same query ran 4 times, once per row of query 1 (4 ms in all): SELECT * FROM items WHERE order_id = ?',
+          evidence: {
+            query: 'SELECT * FROM items WHERE order_id = ?',
+            count: 4,
+            totalMs: 4,
+            queryIds: [2, 3, 4, 5],
+            parentQueryId: 1,
+          },
+          origin: line(12),
+        },
+      ]);
+    });
+
+    it('starts at two runs', () => {
+      expect(alerts([orders(2), ...items(2)]).map(({ code }) => code)).toEqual(['n+1']);
+      expect(alerts([orders(1), ...items(1)])).toEqual([]);
+    });
+
+    it('needs as many rows as runs, returned before the first run', () => {
+      expect(alerts([orders(5), ...items(4)])).toEqual([]);
+      expect(alerts([orders(3), ...items(4)])).toEqual([]);
+      expect(alerts([orders(4, 11), ...items(4)])).toEqual([]);
+      expect(alerts(items(4))).toEqual([]);
+    });
+
+    it('leaves alone the same lookup made from several lines', () => {
+      expect(alerts([orders(2), ...items(2, (index) => line(12 + index))])).toEqual([]);
+      expect(
+        alerts([orders(2), ...items(2, (index) => (index === 0 ? line(12) : undefined))]),
+      ).toEqual([]);
+    });
+
+    it('takes runs that do not say where they come from as one line', () => {
+      expect(alerts([orders(3), ...items(3, () => undefined)]).map(({ code }) => code)).toEqual([
+        'n+1',
+      ]);
+    });
+
+    it('names the query a group at the threshold loops over, when there is one', () => {
+      const [alert] = alerts([orders(5), ...items(5)]);
+      expect(alert?.message).toBe(
+        'The same query ran 5 times, once per row of query 1 (5 ms in all): SELECT * FROM items WHERE order_id = ?',
+      );
+      expect(alert?.evidence).toMatchObject({ parentQueryId: 1 });
+      const [alone] = alerts([orders(6), ...items(5)]);
+      expect(alone?.message).toBe(
+        'The same query ran 5 times (5 ms in all): SELECT * FROM items WHERE order_id = ?',
+      );
+      expect(alone?.evidence).not.toHaveProperty('parentQueryId');
+    });
   });
 
   it('reports duplicates, event loop blocks, overhead and deprecations in a stable order', () => {

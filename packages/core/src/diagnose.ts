@@ -21,7 +21,10 @@ import { ALERT_CODES } from './profile.ts';
 
 /** Thresholds of the automatic detections. */
 export interface Thresholds {
-  /** Executions of one normalized query that make an N+1. */
+  /**
+   * Executions of one normalized query that make an N+1. Fewer make one too when the query ran
+   * once per row of an earlier query, from one line.
+   */
   readonly nPlusOne: number;
   readonly slowQueryMs: number;
   readonly eventLoopBlockMs: number;
@@ -258,23 +261,51 @@ function detectNPlusOne(queries: readonly QueryRecord[], thresholds: Thresholds)
 
   const alerts: Alert[] = [];
   for (const group of groups.values()) {
-    if (group.length < thresholds.nPlusOne) continue;
+    // The query whose rows the group loops over, if any: below the threshold, it is what shows
+    // the loop (four orders, four lookups of their items); above, the alert names it.
+    const parent = rowSource(queries, group);
+    if (group.length < thresholds.nPlusOne && parent === undefined) continue;
     const first = group[0] as QueryRecord;
     const totalMs = group.reduce((sum, query) => sum + query.durationMs, 0);
+    const perRow = parent === undefined ? '' : `, once per row of query ${parent.id}`;
     alerts.push({
       code: 'n+1',
       severity: 'warning',
-      message: `The same query ran ${group.length} times (${round(totalMs)} ms in all): ${first.normalized}`,
+      message: `The same query ran ${group.length} times${perRow} (${round(totalMs)} ms in all): ${first.normalized}`,
       evidence: {
         query: first.normalized,
         count: group.length,
         totalMs,
         queryIds: group.slice(0, MAX_EVIDENCE_ITEMS * 5).map((query) => query.id),
+        ...(parent === undefined ? {} : { parentQueryId: parent.id }),
       },
       ...originOf(first.origin),
     });
   }
   return alerts;
+}
+
+/**
+ * The query whose rows a repeated one loops over: an earlier query, finished before the first
+ * repetition, that returned as many rows as there are repetitions, all of them sent from one line
+ * (or none saying where). Two repetitions at least: one lookup after a one-row result is no loop.
+ */
+function rowSource(
+  queries: readonly QueryRecord[],
+  group: readonly QueryRecord[],
+): QueryRecord | undefined {
+  const first = group[0];
+  if (first === undefined || group.length < 2) return undefined;
+  const lines = new Set(group.map(({ origin }) => origin && `${origin.file}:${origin.line}`));
+  if (lines.size > 1) return undefined;
+  let source: QueryRecord | undefined;
+  for (const query of queries) {
+    const end = query.start + query.durationMs;
+    if (query.rows !== group.length || query.normalized === first.normalized) continue;
+    if (end > first.start) continue;
+    if (source === undefined || end > source.start + source.durationMs) source = query;
+  }
+  return source;
 }
 
 /** A resolver run once per item of a list: each run may hide a query, the GraphQL N+1. */
