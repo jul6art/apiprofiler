@@ -29,10 +29,10 @@ UI; coding agents read the same profiles through an MCP server.
 
 ## Status
 
-**1.2.0 on npm.** 1.2 adds SQL and outgoing calls under Bun and Deno, a SQLite storage, Oracle,
-cron jobs' profiles, `apiprofiler open`, the session, a faster profiler with an absolute latency
-budget, and the fixes of a round of testing in projects made by each framework's generator. At the
-root of a project on Express, Fastify, NestJS, Hono or plain `node:http`:
+**1.3.0 on npm.** 1.3 reports an N+1 below its threshold when a query runs once per row of an
+earlier one (four orders, four lookups of their items), names that query in the N+1 alerts it
+finds, and records the rows of pg's queries. At the root of a project on Express, Fastify, NestJS,
+Hono or plain `node:http`:
 
 ```shell
 npm init @apiprofiler
