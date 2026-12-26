@@ -52,6 +52,19 @@ describe('createRedactor', () => {
     ).toEqual({ user: { name: 'a', password: REDACTED }, items: [{ token: REDACTED }], n: 1 });
   });
 
+  it('leaves out whole what is too deep to be looked at', () => {
+    const nested = (depth: number): unknown => {
+      let value: unknown = { password: 'hunter2', name: 'a' };
+      for (let level = 0; level < depth; level++) value = level % 2 === 0 ? { value } : [value];
+      return value;
+    };
+    for (const depth of [0, 10, 63, 64, 65, 66, 200]) {
+      expect(JSON.stringify(redactor.redactValue(nested(depth)))).not.toContain('hunter2');
+    }
+    expect(JSON.stringify(redactor.redactValue(nested(64)))).toContain('"name":"a"');
+    expect(JSON.stringify(redactor.redactValue(nested(65)))).toContain(REDACTED);
+  });
+
   it('redacts sensitive query parameters of a URL', () => {
     expect(redactor.redactUrl('/login?user=a&password=p&next=%2F#top')).toBe(
       `/login?user=a&password=${REDACTED}&next=%2F#top`,

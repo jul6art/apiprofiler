@@ -35,6 +35,9 @@ export interface Redactor {
   redactUrl(url: string): string;
 }
 
+/** Below this depth a value is left out whole: keys that deep are not looked at. */
+const MAX_DEPTH = 64;
+
 const SEPARATORS = /[-_.\s]/g;
 
 export function createRedactor(options: RedactOptions = {}): Redactor {
@@ -57,9 +60,8 @@ export function createRedactor(options: RedactOptions = {}): Redactor {
   };
 
   const redactValue = (value: unknown, depth = 0): unknown => {
-    if (value === null || typeof value !== 'object' || depth > 64) {
-      return value;
-    }
+    if (value === null || typeof value !== 'object') return value;
+    if (depth > MAX_DEPTH) return REDACTED;
     if (Array.isArray(value)) {
       return value.map((item) => redactValue(item, depth + 1));
     }
