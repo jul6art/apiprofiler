@@ -77,6 +77,7 @@ function openRequestProfile(
   runtime.context.enterWith(profile);
 
   const secure = (request.socket as TLSSocket).encrypted === true;
+  const port = request.socket.localPort;
   const link = runtime.profileLink(profile.token, request.headers.host, secure);
   response.setHeader('X-Debug-Token', profile.token);
   response.setHeader('X-Debug-Token-Link', link);
@@ -90,6 +91,7 @@ function openRequestProfile(
     headers: request.headers,
     httpVersion: request.httpVersion,
     ...(request.socket.remoteAddress === undefined ? {} : { ip: request.socket.remoteAddress }),
+    ...(port === undefined || port === 0 ? {} : { port }),
   });
   runtime.cpu.requestStarted(profile, CpuSampler.asked(request.headers[CPU_HEADER]));
   const client = clientOf(request);

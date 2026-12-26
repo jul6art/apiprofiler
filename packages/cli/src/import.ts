@@ -22,7 +22,8 @@ export function notAProfile(value: unknown): string | undefined {
 /**
  * Puts profile files (a profiler's Download) in the project's folder, where the UI and the MCP
  * server read them. Each gets a new token: tokens tell the age of a profile, and an old one would
- * be the first the retention removes; its parent stays where it came from.
+ * be the first the retention removes; its parent stays where it came from. So does the port of the
+ * application: on this machine it may be another service's, and a replay would go there.
  */
 export async function importProfiles(
   storage: ProfileStorage,
@@ -47,9 +48,21 @@ export async function importProfiles(
       continue;
     }
     const profile = value as Profile;
-    const imported: Profile = { ...profile, token: token(), parentToken: null };
+    const imported: Profile = {
+      ...profile,
+      token: token(),
+      parentToken: null,
+      collectors: withoutPort(profile.collectors),
+    };
     await storage.write(imported);
     write(`${file}: profile ${profile.token} imported as ${imported.token}`);
   }
   return failed === 0 ? 0 : 1;
+}
+
+function withoutPort(collectors: Profile['collectors']): Profile['collectors'] {
+  const request = collectors['request'];
+  if (typeof request !== 'object' || request === null) return collectors;
+  const { port: _port, ...rest } = request as Record<string, unknown>;
+  return { ...collectors, request: rest };
 }

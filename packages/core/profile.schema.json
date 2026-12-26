@@ -1892,6 +1892,10 @@
         "path": {
           "type": "string"
         },
+        "port": {
+          "description": "The port the application received the request on, from its socket: a replay goes there.",
+          "type": "number"
+        },
         "query": {
           "additionalProperties": {},
           "type": "object"

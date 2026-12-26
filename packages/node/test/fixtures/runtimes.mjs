@@ -28,6 +28,7 @@ async function report(framework, storage, url) {
       framework,
       status: response.status,
       route: profile?.summary.route ?? null,
+      port: profile?.collectors.request?.port === Number(new URL(url).port),
       logs: profile?.collectors.logs?.entries.map((entry) => entry.message) ?? null,
     }),
   );

@@ -17,9 +17,14 @@ export interface FetchProfile {
 /**
  * Opens the profile of a request that never goes through a `node:http` server, such as Hono's
  * `app.request()` in a test: there is no request start channel, so the adapter opens it. Returns
- * nothing for an ignored request.
+ * nothing for an ignored request. The port is the server's, when the runtime tells it: a `Request`
+ * only has the one its client wrote.
  */
-export function openFetchProfile(runtime: Runtime, request: Request): FetchProfile | undefined {
+export function openFetchProfile(
+  runtime: Runtime,
+  request: Request,
+  port?: number,
+): FetchProfile | undefined {
   const url = new URL(request.url);
   const target = `${url.pathname}${url.search}`;
   const headers: Record<string, string> = {};
@@ -33,7 +38,12 @@ export function openFetchProfile(runtime: Runtime, request: Request): FetchProfi
   const recorder = runtime.recorder;
   const profile = recorder.open({ type: 'request' });
   profile.framework = runtime.framework;
-  profile.setRequest({ method: request.method, url: target, headers });
+  profile.setRequest({
+    method: request.method,
+    url: target,
+    headers,
+    ...(port === undefined ? {} : { port }),
+  });
   runtime.cpu.requestStarted(profile, CpuSampler.asked(headers[CPU_HEADER]));
 
   let finished = false;

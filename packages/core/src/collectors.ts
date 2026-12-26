@@ -33,6 +33,8 @@ export interface RequestCollector {
   readonly cookies: readonly string[];
   readonly httpVersion?: string;
   readonly ip?: string;
+  /** The port the application received the request on, from its socket: a replay goes there. */
+  readonly port?: number;
   readonly body?: CapturedBody;
   readonly route?: string;
   readonly handler?: string;

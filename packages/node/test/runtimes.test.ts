@@ -41,12 +41,21 @@ describe.each(Object.entries(COMMANDS))('under %s', (name, [command, args]) => {
         .map((line) => JSON.parse(line) as Record<string, unknown>);
       // The whole output in the message: a runtime that fails on a CI runner says why.
       expect(reports, `${result.stdout}\n${result.stderr}`).toEqual([
-        { runtime: name, framework: 'hono', status: 200, route: '/users/:id', logs: ['hono 1'] },
+        {
+          runtime: name,
+          framework: 'hono',
+          status: 200,
+          route: '/users/:id',
+          // Deno.serve does not tell its port to the handler.
+          port: name === 'bun',
+          logs: ['hono 1'],
+        },
         {
           runtime: name,
           framework: 'express',
           status: 200,
           route: '/users/:id',
+          port: true,
           logs: ['express 2'],
         },
         {
@@ -54,6 +63,7 @@ describe.each(Object.entries(COMMANDS))('under %s', (name, [command, args]) => {
           framework: 'fastify',
           status: 200,
           route: '/users/:id',
+          port: true,
           logs: ['fastify 3'],
         },
       ]);

@@ -40,7 +40,7 @@ export function profiler(options: ProfilerOptions = {}): MiddlewareHandler {
     let fetched: FetchProfile | undefined;
     if (incoming === undefined) {
       try {
-        fetched = openFetchProfile(runtime, context.req.raw);
+        fetched = openFetchProfile(runtime, context.req.raw, bunPort(context.env));
       } catch (error) {
         runtime.reportError(error);
       }
@@ -62,6 +62,14 @@ export function profiler(options: ProfilerOptions = {}): MiddlewareHandler {
     return undefined;
   };
   return middleware;
+}
+
+/** The port of the `Bun.serve` server, which Bun gives as the environment of `app.fetch`. */
+function bunPort(env: unknown): number | undefined {
+  if (!('Bun' in globalThis)) return undefined;
+  const given = env as { port?: unknown; server?: { port?: unknown } } | null | undefined;
+  const port = given?.server?.port ?? given?.port;
+  return typeof port === 'number' ? port : undefined;
 }
 
 /** Adds the route, the handler, the parameters, the user and the error to the profile. */

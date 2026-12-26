@@ -1,5 +1,5 @@
 import type { DbCollector, ProfileStorage, RequestCollector } from '@apiprofiler/core';
-import { DEFAULT_ALLOWED_HOSTS, isAllowedRequest, REDACTED } from '@apiprofiler/core';
+import { DEFAULT_ALLOWED_HOSTS, hostName, isAllowedRequest, REDACTED } from '@apiprofiler/core';
 import type { ToolAnswer } from './tools.ts';
 import { find, notFound } from './tools.ts';
 
@@ -17,7 +17,7 @@ export type Explainer = (query: ExplainInput) => Promise<string>;
 
 /** The action tools, off unless the application turns them on (`mcp.actions`). */
 export interface McpActions {
-  /** `replay_request`: sends a recorded request again, to the local host it was sent to. */
+  /** `replay_request`: sends a recorded request again, to the application that received it. */
   readonly replay?: boolean;
   /** `explain_query`: the plan of a recorded query, from the application's own database pool. */
   readonly explain?: Explainer;
@@ -53,9 +53,10 @@ export interface ReplayInput {
 const CPU_HEADER = 'x-apiprofiler-cpu';
 
 /**
- * Sends a recorded request again, without its cookies and its authorization, to the local host
- * it was sent to, and answers with the token of the new profile. A request whose body was not
- * captured in full is not replayed.
+ * Sends a recorded request again, without its cookies and its authorization, to the application
+ * that received it, and answers with the token of the new profile. The port is the one of the
+ * application's socket: the `Host` header is the client's word, and could name another service
+ * of this machine. A request whose body was not captured in full is not replayed.
  */
 export async function replayRequest(
   storage: ProfileStorage,
@@ -75,6 +76,12 @@ export async function replayRequest(
   )
     return notFound(
       `Profile ${found.token} was sent to a host that is not local: requests are only replayed to the application on this machine.`,
+    );
+
+  const target = targetOf(host, request);
+  if (target === undefined)
+    return notFound(
+      `Profile ${found.token} does not say which port the application received it on (an older profile, an imported one, or a request that came through no socket): send the request again, then replay its new profile.`,
     );
 
   const body = bodyOf(request);
@@ -100,7 +107,7 @@ export async function replayRequest(
   const started = performance.now();
   let response: Response;
   try {
-    response = await fetch(`http://${host}${request.url}`, {
+    response = await fetch(target, {
       method: request.method,
       headers,
       redirect: 'manual',
@@ -173,6 +180,22 @@ export async function explainQuery(
     return notFound(
       `The query could not be explained: ${error instanceof Error ? error.message : String(error)}`,
     );
+  }
+}
+
+/**
+ * Where a request is replayed: the name of its host, already checked, and the port of the
+ * application. Undefined when the profile has no such port, or a URL that is not a path.
+ */
+function targetOf(host: string, request: RequestCollector): URL | undefined {
+  const { port, url } = request;
+  if (port === undefined || !Number.isInteger(port) || port < 1 || port > 65_535) return undefined;
+  if (!url.startsWith('/')) return undefined;
+  const name = hostName(host);
+  try {
+    return new URL(`http://${name.includes(':') ? `[${name}]` : name}:${port}${url}`);
+  } catch {
+    return undefined;
   }
 }
 

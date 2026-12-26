@@ -50,6 +50,28 @@ describe('apiprofiler import', () => {
     }
   });
 
+  it('leaves the port of the application behind: a replay would reach a service of this machine', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'apiprofiler-import-'));
+    try {
+      const request = { method: 'GET', url: '/orders', headers: { host: 'localhost:6379' } };
+      const file = join(directory, 'sent.json');
+      await writeFile(
+        file,
+        JSON.stringify({
+          ...profile,
+          collectors: { request: { ...request, port: 6379 }, logs: 1 },
+        }),
+      );
+      const storage = new MemoryStorage();
+      expect(await importProfiles(storage, [file], () => {})).toBe(0);
+      const [header] = await storage.list();
+      const stored = await storage.read(header?.token ?? '');
+      expect(stored?.collectors).toEqual({ request, logs: 1 });
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
   it('tells why a value is not a profile', () => {
     expect(notAProfile(profile)).toBeUndefined();
     expect(notAProfile({ ...profile, schemaVersion: 2 })).toMatch(/newer profiler/);

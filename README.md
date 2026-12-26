@@ -183,8 +183,8 @@ rendered from a template and an e-mail.
   (`get_profile`) and a deterministic diagnosis (`diagnose`); `wait_for_profile` and
   `compare_profiles` prove the effect of a change. Two action tools, off by default, come with the
   `mcp: { actions: true }` option (or `APIPROFILER_MCP_ACTIONS=1`): `replay_request` sends a
-  recorded request again, without its cookies and authorization (with `cpu: true`, its CPU
-  sampled), and `explain_query` asks for a query's plan without running it (PostgreSQL through
+  recorded request again to the port the application received it on, without its cookies and
+  authorization (with `cpu: true`, its CPU sampled), and `explain_query` asks for a query's plan without running it (PostgreSQL through
   the application's `pg` pool or postgres.js connection, MySQL through its `mysql2` pool, SQLite
   with EXPLAIN QUERY PLAN on its database); the database panel then has an Explain button too, and
   the request panel Replay buttons, which link to the new profile and to the comparison of the

@@ -18,9 +18,11 @@ Tools, all read only: `list_profiles`, `get_profile`, `get_panel`, `get_timeline
 
 Two action tools come only when they are enabled (`mcp: { actions: true }` in the profiler's
 options, `APIPROFILER_MCP_ACTIONS=1`, or `apiprofiler mcp --actions`): `replay_request` sends a
-recorded request again to the local application, without its cookies and authorization (with
-`cpu: true`, the application samples its CPU: the `cpu` panel of the new profile), and
+recorded request again to the local application, on the port it received it on and never the one its
+`Host` header names, without its cookies and authorization (with `cpu: true`, the application samples
+its CPU: the `cpu` panel of the new profile), and
 `explain_query`, over HTTP only, asks PostgreSQL, MySQL or SQLite for a recorded query's plan
-without running it.
+without running it. A profile without that port is not replayed: an imported one, one recorded before
+1.3.1, or one of Hono under `Deno.serve`, which does not tell it.
 
 Setup, panels and options: the [apiprofiler README](https://github.com/jul6art/apiprofiler#readme).

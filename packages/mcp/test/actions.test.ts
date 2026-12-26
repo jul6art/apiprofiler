@@ -13,6 +13,7 @@ const generate = createTokenGenerator();
 const replayToken = generate();
 let server: Server;
 let host: string;
+let port: number;
 let received: {
   method: string | undefined;
   url: string | undefined;
@@ -35,7 +36,8 @@ beforeAll(async () => {
     });
   });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-  host = `localhost:${(server.address() as AddressInfo).port}`;
+  port = (server.address() as AddressInfo).port;
+  host = `localhost:${port}`;
 });
 
 afterAll(async () => {
@@ -60,6 +62,7 @@ function recorded(request: Record<string, unknown>): Profile {
         path: '/orders',
         query: {},
         cookies: ['sid'],
+        port,
         ...request,
       },
     },
@@ -137,6 +140,63 @@ describe('replay_request', () => {
     expect(
       await replayRequest(storage, { replay: true }, { token: truncated.token }),
     ).toMatchObject({ isError: true, message: expect.stringContaining('not captured in full') });
+  });
+});
+
+describe('where replay_request sends', () => {
+  let other: Server;
+  let otherPort: number;
+  let reached = 0;
+
+  beforeAll(async () => {
+    other = createServer((_request, response) => {
+      reached++;
+      response.end('another service of this machine');
+    });
+    await new Promise<void>((resolve) => other.listen(0, '127.0.0.1', resolve));
+    otherPort = (other.address() as AddressInfo).port;
+  });
+  afterAll(async () => {
+    await new Promise((resolve) => other.close(resolve));
+  });
+
+  async function replay(request: Record<string, unknown>) {
+    const storage = new MemoryStorage();
+    const profile = recorded(request);
+    await storage.write(profile);
+    return replayRequest(storage, { replay: true }, { token: profile.token });
+  }
+
+  it('goes to the port of the application, whatever port the Host header names', async () => {
+    for (const forged of [`localhost:${otherPort}`, `127.0.0.1:${otherPort}`, 'localhost']) {
+      const before = received.length;
+      const answer = await replay({ headers: { host: forged } });
+      expect(answer.data).toMatchObject({ status: 201, token: replayToken });
+      expect(received).toHaveLength(before + 1);
+    }
+    expect(reached).toBe(0);
+  });
+
+  it('refuses a profile that has no port of the application, or a URL that is not a path', async () => {
+    const before = received.length;
+    for (const request of [
+      { headers: { host }, port: undefined },
+      { headers: { host }, port: 0 },
+      { headers: { host }, port: 70_000 },
+      { headers: { host }, port: `${otherPort}` },
+      { headers: { host }, url: `@127.0.0.1:${otherPort}/` },
+      { headers: { host }, url: `${otherPort}/` },
+    ])
+      expect(await replay(request)).toMatchObject({
+        isError: true,
+        message: expect.stringContaining('send the request again'),
+      });
+    // A path that looks like another host stays a path.
+    expect(await replay({ headers: { host }, url: `//127.0.0.1:${otherPort}/x` })).toMatchObject({
+      data: { status: 201 },
+    });
+    expect(received).toHaveLength(before + 1);
+    expect(reached).toBe(0);
   });
 });
 

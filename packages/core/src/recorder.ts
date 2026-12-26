@@ -379,6 +379,8 @@ export interface RequestInput {
   readonly headers: Readonly<Record<string, unknown>>;
   readonly httpVersion?: string;
   readonly ip?: string;
+  /** The port the application received the request on, from its socket, never from a header. */
+  readonly port?: number;
 }
 
 export interface ResponseInput {
@@ -708,6 +710,7 @@ export class ActiveProfile {
         cookies: cookieNames(input.headers['cookie']),
         ...(input.httpVersion === undefined ? {} : { httpVersion: input.httpVersion }),
         ...(input.ip === undefined ? {} : { ip: input.ip }),
+        ...(input.port === undefined ? {} : { port: input.port }),
       };
     });
   }
