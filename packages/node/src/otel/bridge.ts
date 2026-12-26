@@ -87,7 +87,7 @@ export function installBridge(runtime: Runtime, eager = false): boolean {
   useProcessor(runtime, processor, 'opentelemetry');
   warnOnForeignProvider(runtime);
 
-  const installed = instrumentations(runtime);
+  const installed = instrumentations(runtime, eager);
   registerInstrumentations({ tracerProvider: provider, instrumentations: installed });
   warnOnEarlyLoads(runtime, installed);
   // Bun and Deno: no module hooks; the observed libraries are loaded and patched now.
@@ -124,11 +124,13 @@ export function warnOnEarlyLoads(runtime: Runtime, installed: readonly Instrumen
   }
 }
 
-function instrumentations(runtime: Runtime): Instrumentation[] {
+function instrumentations(runtime: Runtime, eager: boolean): Instrumentation[] {
   // A panel turned off gets no instrumentation: built, an instrumentation patches its library.
   const off = new Set(runtime.options.disabledCollectors);
-  const unless = (collector: CollectorName, make: () => Instrumentation[]): Instrumentation[] =>
-    off.has(collector) ? [] : make();
+  const unless = (
+    collector: CollectorName | undefined,
+    make: () => Instrumentation[],
+  ): Instrumentation[] => (collector === undefined || off.has(collector) ? [] : make());
   return guarded(runtime, [
     new HttpInstrumentation({
       ignoreIncomingRequestHook: (request: IncomingMessage) => {
@@ -145,7 +147,9 @@ function instrumentations(runtime: Runtime): Instrumentation[] {
         linkProfile(span, headers['x-debug-token'], headers['x-debug-token-link']);
       },
     }),
-    ...unless('httpClient', () => [
+    // Bun and Deno have a fetch of their own, which fetch-calls.ts records. Bun publishes undici's
+    // channels too, since 1.5: with both, each call would count twice.
+    ...unless(eager ? undefined : 'httpClient', () => [
       new UndiciInstrumentation({
         responseHook: (span, { response }) => {
           linkProfile(

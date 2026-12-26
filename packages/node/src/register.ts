@@ -31,7 +31,7 @@ if (runtime !== undefined) {
         // Bun and Deno: no hook for the modules the application loads, and Bun says it has
         // module.registerHooks, which it has not.
         installBridge(runtime, true);
-        // Their fetch is their own: undici's instrumentation sees none of its calls.
+        // Their fetch is their own: this records its calls, undici's instrumentation is left out.
         if (!runtime.options.disabledCollectors.includes('httpClient')) watchFetchCalls(runtime);
       } else if (supportsSyncHooks()) {
         // In-thread hooks (module.registerHooks): Node 26 deprecates module.register().
