@@ -29,10 +29,9 @@ UI; coding agents read the same profiles through an MCP server.
 
 ## Status
 
-**1.3.0 on npm.** 1.3 reports an N+1 below its threshold when a query runs once per row of an
-earlier one (four orders, four lookups of their items), names that query in the N+1 alerts it
-finds, and records the rows of pg's queries. At the root of a project on Express, Fastify, NestJS,
-Hono or plain `node:http`:
+**1.4.0 on npm.** 1.4 sends a replayed request to the port the application received it on, never to
+the one its `Host` header names, and leaves out what is nested too deep to be masked. At the root of
+a project on Express, Fastify, NestJS, Hono or plain `node:http`:
 
 ```shell
 npm init @apiprofiler

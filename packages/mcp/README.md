@@ -23,6 +23,6 @@ recorded request again to the local application, on the port it received it on a
 its CPU: the `cpu` panel of the new profile), and
 `explain_query`, over HTTP only, asks PostgreSQL, MySQL or SQLite for a recorded query's plan
 without running it. A profile without that port is not replayed: an imported one, one recorded before
-1.3.1, or one of Hono under `Deno.serve`, which does not tell it.
+1.4.0, or one of Hono under `Deno.serve`, which does not tell it.
 
 Setup, panels and options: the [apiprofiler README](https://github.com/jul6art/apiprofiler#readme).
