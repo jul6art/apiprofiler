@@ -158,6 +158,9 @@ jobs:
           - name: Koa 2
             install: "koa@2"
             tests: packages/node/test/koa.test.ts
+          - name: Nodemailer 7
+            install: "nodemailer@7"
+            tests: packages/node/test/preload.test.ts
     steps:
       - uses: actions/checkout@v7
         with:

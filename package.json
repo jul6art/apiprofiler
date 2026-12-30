@@ -60,7 +60,7 @@
     "knex": "^3.3.0",
     "memcached": "^2.2.2",
     "mongoose": "9.14.1",
-    "nodemailer": "7.0.13",
+    "nodemailer": "11.4.1",
     "openai": "7.82.1",
     "passport": "0.7.0",
     "pg": "8.23.1",
