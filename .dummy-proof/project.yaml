@@ -1,0 +1,17 @@
+# The identity sheet of the project.
+# Where its state and its documents are kept: "repository", with the code, or "local".
+documents: repository
+name: apiprofiler
+remote: https://github.com/jul6art/apiprofiler.git
+branch: master
+documentsLanguage: en
+conversation: fr
+license: MIT
+tests:
+  command:
+    - node_modules/.bin/vitest
+    - run
+    - --reporter=default
+    - --reporter=junit
+    - --outputFile.junit=node_modules/.cache/junit.xml
+  report: node_modules/.cache/junit.xml
