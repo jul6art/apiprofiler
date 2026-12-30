@@ -158,14 +158,7 @@ export interface ProfileHeader {
 }
 
 export type SpanCategory =
-  | 'request'
-  | 'middleware'
-  | 'db'
-  | 'cache'
-  | 'http-client'
-  | 'queue'
-  | 'section'
-  | 'other';
+  'request' | 'middleware' | 'db' | 'cache' | 'http-client' | 'queue' | 'section' | 'other';
 
 export type SpanKind = 'internal' | 'server' | 'client' | 'producer' | 'consumer';
 

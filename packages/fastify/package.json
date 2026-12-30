@@ -49,7 +49,7 @@
     "access": "public"
   },
   "devDependencies": {
-    "@fastify/cookie": "^11.1.5",
-    "@fastify/session": "^11.2.1"
+    "@fastify/cookie": "^11.1.6",
+    "@fastify/session": "^11.2.2"
   }
 }

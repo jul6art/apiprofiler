@@ -7,8 +7,7 @@ import { getRuntime } from './runtime.ts';
  * Fastify's `inject()` or `node:http`, all of which carry the headers; or the token itself.
  */
 export type ResponseLike =
-  | string
-  | { readonly headers: Headers | Readonly<Record<string, unknown>> };
+  string | { readonly headers: Headers | Readonly<Record<string, unknown>> };
 
 export interface ProfileOfOptions {
   /** Where to read the profile: the running profiler's storage, else `.apiprofiler/`. */
